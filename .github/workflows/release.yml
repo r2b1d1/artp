@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - '*'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout
+      uses: actions/checkout@v3
+      with:
+        fetch-depth: 0
+
+    - name: Prepare env
+      run: |
+        NAME=${GITHUB_REPOSITORY#*/}
+        VERSION=${GITHUB_REF_NAME#v}
+        CURRENT_TAG=$(git tag --sort=-creatordate | head -2 | head -1)
+        PREVIOUS_TAG=$(git tag --sort=-creatordate | head -2 | tail -1)
+        TOTAL_TAGS=$(git tag | wc -l)
+        echo "NAME=$NAME" >> $GITHUB_ENV
+        echo "VERSION=$VERSION" >> $GITHUB_ENV
+        echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
+        echo "PREVIOUS_TAG=$PREVIOUS_TAG" >> $GITHUB_ENV
+        echo "TOTAL_TAGS=$TOTAL_TAGS" >> $GITHUB_ENV
+
+    - name: Build Docker Image
+      run: |
+        mkdir release
+        docker build . --file Dockerfile --tag ${NAME}:${VERSION}
+
+    - name: Save Docker Image
+      run: docker save ${NAME}:${VERSION} -o release/${NAME}.${VERSION}.tar
+
+    - name: Generate Changelog All
+      if: env.TOTAL_TAGS == '1'
+      run: |
+        echo "__Changes in this release:__" > changelog
+        git log --pretty=format:"- __%h__:%s" ${CURRENT_TAG} >> release/changelog
+
+    - name: Generate Changelog Delta
+      if: env.TOTAL_TAGS != '1'
+      run: |
+        echo "__Changes in this release:__" > changelog
+        git log --pretty=format:"- __%h__:%s" ${PREVIOUS_TAG}...${CURRENT_TAG} >> release/changelog
+
+    - name: Release
+      uses: softprops/action-gh-release@v2
+      with:
+        body_path: release/changelog
+        files: release/*.tar
+
+    - name: Build message
+      run: |
+        echo "MESSAGE={\"repo\":\"${GITHUB_REPOSITORY}\"}" >> $GITHUB_ENV
+
+    - name: Notify
+      uses: r2b1d1/github-action-mqtt-publish@1.0.0
+      with:
+        protocol: mqtts
+        host: broker.hivemq.com
+        port: 8883
+        topic: 'r2b1d1/github'
+        message: ${{ env.MESSAGE }}
