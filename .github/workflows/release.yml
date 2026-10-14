@@ -15,6 +15,11 @@ jobs:
       with:
         fetch-depth: 0
 
+    - name: Set up Go
+      uses: actions/setup-go@v5
+      with:
+        go-version-file: go.mod
+
     - name: Prepare env
       run: |
         NAME=${GITHUB_REPOSITORY#*/}
@@ -28,41 +33,26 @@ jobs:
         echo "PREVIOUS_TAG=$PREVIOUS_TAG" >> $GITHUB_ENV
         echo "TOTAL_TAGS=$TOTAL_TAGS" >> $GITHUB_ENV
 
-    - name: Build Docker Image
+    - name: Build binary
       run: |
         mkdir release
-        docker build . --file Dockerfile --tag ${NAME}:${VERSION}
-
-    - name: Save Docker Image
-      run: docker save ${NAME}:${VERSION} -o release/${NAME}.${VERSION}.tar
+        make
+        mv grs release/${NAME}-${VERSION}-linux-amd64
 
     - name: Generate Changelog All
       if: env.TOTAL_TAGS == '1'
       run: |
-        echo "__Changes in this release:__" > changelog
+        echo "__Changes in this release:__" > release/changelog
         git log --pretty=format:"- __%h__:%s" ${CURRENT_TAG} >> release/changelog
 
     - name: Generate Changelog Delta
       if: env.TOTAL_TAGS != '1'
       run: |
-        echo "__Changes in this release:__" > changelog
+        echo "__Changes in this release:__" > release/changelog
         git log --pretty=format:"- __%h__:%s" ${PREVIOUS_TAG}...${CURRENT_TAG} >> release/changelog
 
     - name: Release
       uses: softprops/action-gh-release@v2
       with:
         body_path: release/changelog
-        files: release/*.tar
-
-    - name: Build message
-      run: |
-        echo "MESSAGE={\"repo\":\"${GITHUB_REPOSITORY}\"}" >> $GITHUB_ENV
-
-    - name: Notify
-      uses: r2b1d1/github-action-mqtt-publish@1.0.0
-      with:
-        protocol: mqtts
-        host: broker.hivemq.com
-        port: 8883
-        topic: 'r2b1d1/github'
-        message: ${{ env.MESSAGE }}
+        files: release/${{ env.NAME }}-${{ env.VERSION }}-linux-amd64

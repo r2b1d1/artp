@@ -22,6 +22,7 @@ go.work
 go.work.sum
 
 grs
+gh-release
 docker-compose.yml
 log
 *.log

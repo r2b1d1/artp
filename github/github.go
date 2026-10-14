@@ -1,20 +1,13 @@
 package github
 
 import (
-    "os"
-	"io"
     "fmt"
+    "io"
+    "net/http"
     "strings"
-	"net/http"
-	"encoding/json"
+    "encoding/json"
     "github.com/r2b1d1/gh-release/logger"
 )
-
-type Repo struct {
-    Owner string
-    Name string
-    Url string
-}
 
 type Asset struct {
     Name string `json:"name"`
@@ -25,20 +18,17 @@ type Asset struct {
 
 type Release struct {
     Name string `json:"name"`
+    TagName string `json:"tag_name"`
     CreatedAt string `json:"created_at"`
     PublishedAt string `json:"published_at"`
-    Assets []Asset
+    Assets []Asset `json:"assets"`
 }
 
-func getRepoInfo(repo string) Repo {
-    str := strings.Split(repo, "/")
-    url := fmt.Sprintf("https://api.github.com/repos/%s/releases/latest", repo)
-    return Repo{Owner: str[0], Name: str[1], Url:url}
+func releasesUrl(owner string, name string) string {
+    return fmt.Sprintf("https://api.github.com/repos/%s/%s/releases", owner, name)
 }
 
-func buildRequest(url string, download bool) (*http.Request, error) {
-    token := os.Getenv("GITHUB_TOKEN")
-
+func buildRequest(url string, download bool, token string) (*http.Request, error) {
     req, err := http.NewRequest("GET", url, nil)
     if err != nil {
         return nil, err
@@ -60,58 +50,90 @@ func buildRequest(url string, download bool) (*http.Request, error) {
     return req, nil
 }
 
-func GetReleaseInfo(repo string) (*Release, error) {
-    client := http.Client{}
+func hasNextPage(linkHeader string) bool {
+    for _, part := range strings.Split(linkHeader, ",") {
+        if strings.Contains(part, `rel="next"`) {
+            return true
+        }
+    }
+    return false
+}
 
-    info := getRepoInfo(repo)
+func ListReleasesPage(owner string, name string, token string, page int, perPage int) ([]Release, bool, error) {
+    url := fmt.Sprintf("%s?page=%d&per_page=%d", releasesUrl(owner, name), page, perPage)
 
-    req, err := buildRequest(info.Url, false)
+    req, err := buildRequest(url, false, token)
     if err != nil {
-        return nil, err
+        return nil, false, err
     }
 
-    logger.Debug("Getting: %s", info.Url)
+    logger.Debug("Getting: %s", url)
 
+    client := http.Client{}
     res, err := client.Do(req)
     if err != nil {
-        return nil, err
+        return nil, false, err
     }
+    defer res.Body.Close()
 
     if res.StatusCode >= 300 {
-        return nil, fmt.Errorf("Request failed: %d -> %s", res.StatusCode, res.Status)
+        return nil, false, fmt.Errorf("Request failed: %d -> %s", res.StatusCode, res.Status)
     }
 
     body, err := io.ReadAll(res.Body)
     if err != nil {
-        return nil, err
+        return nil, false, err
     }
 
-    release := &Release{}
-    err = json.Unmarshal(body, release)
+    releases := []Release{}
+    err = json.Unmarshal(body, &releases)
     if err != nil {
-        return nil, err
+        return nil, false, err
     }
 
-    return release, nil
+    return releases, hasNextPage(res.Header.Get("Link")), nil
 }
 
-func Download(asset Asset) ([]byte, error) {
-	req, err := buildRequest(asset.Url, true)
+func Download(asset Asset, token string, onProgress func(read int64, total int64)) ([]byte, error) {
+	req, err := buildRequest(asset.Url, true, token)
     if err != nil {
         return nil, err
     }
 
 	client := http.Client{}
-	res, _ := client.Do(req)
+	res, err := client.Do(req)
+    if err != nil {
+        return nil, err
+    }
+    defer res.Body.Close()
 
     if res.StatusCode >= 300 {
-        return nil, fmt.Errorf("%d => %s", res.StatusCode, res.Status);
+        return nil, fmt.Errorf("%d => %s", res.StatusCode, res.Status)
     }
 
-    tar, err := io.ReadAll(res.Body)
+    reader := io.Reader(res.Body)
+    if onProgress != nil {
+        reader = &progressReader{r: res.Body, total: asset.Size, onProgress: onProgress}
+    }
+
+    tar, err := io.ReadAll(reader)
     if err != nil {
         return nil, err
     }
 
     return tar, nil
+}
+
+type progressReader struct {
+    r io.Reader
+    read int64
+    total int64
+    onProgress func(read int64, total int64)
+}
+
+func (p *progressReader) Read(buf []byte) (int, error) {
+    n, err := p.r.Read(buf)
+    p.read += int64(n)
+    p.onProgress(p.read, p.total)
+    return n, err
 }

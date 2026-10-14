@@ -7,8 +7,6 @@ import (
     "os"
     "runtime"
     "path"
-    "gopkg.in/natefinch/lumberjack.v2"
-    "github.com/r2b1d1/gh-release/config"
 )
 
 const (
@@ -23,8 +21,6 @@ const (
 
 var maxLevel = 4
 var currentLevel = 1
-var fileLogger *log.Logger
-var logToFile = false
 
 func color(lvl int, msg string) string {
     c := map[int]string {
@@ -69,10 +65,6 @@ func printl(level int, format string, a ...interface{}) {
     log.SetFlags(0)
     log.SetPrefix(bin + now + " " + BOLD + text[level] + RESET + " " + fileInfo + ": ")
     log.Print(color(level, msg))
-    if logToFile {
-        fileLogger.SetPrefix(bin + now + " " + text[level] + " " + fileInfo + ": ")
-        fileLogger.Println(msg)
-    }
 }
 
 func Debug(format string, a ...interface{}) {
@@ -93,26 +85,4 @@ func Error(format string, a ...interface{}) {
 
 func Critical(format string, a ...interface{}) {
     printl(0, format, a...)
-}
-
-func Setup(conf config.Logging) {
-    currentLevel = conf.Level
-
-    if len(conf.File) > 0 {
-        file, err := os.OpenFile(conf.File, os.O_CREATE | os.O_APPEND | os.O_RDWR, 0666)
-        if err != nil {
-            Critical("Failed to open log file: %s", err)
-        } else {
-            defer file.Close()
-            fileLogger = log.New(file, "", 0)
-            fileLogger.SetOutput(&lumberjack.Logger{
-                Filename: file.Name(),
-                MaxSize: conf.MaxSize, // megabytes after which new file is created
-                MaxBackups: conf.MaxBackups, // number of backups
-                MaxAge: conf.MaxAge, // number of days
-                Compress: conf.Compress,
-            })
-            logToFile = true
-        }
-    }
 }

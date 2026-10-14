@@ -1,25 +1,21 @@
 package main
 
 import (
-    "os"
-    "os/signal"
-    "syscall"
-    "path"
+    "bufio"
     "fmt"
-    "time"
-	"encoding/json"
-    "crypto/rand"
-	"encoding/base64"
-    mqtt "github.com/eclipse/paho.mqtt.golang"
-    "github.com/r2b1d1/gh-release/config"
-    "github.com/r2b1d1/gh-release/logger"
-    "github.com/r2b1d1/gh-release/github"
+    "os"
+    "strconv"
+    "strings"
+
+    "golang.org/x/term"
+
     "github.com/r2b1d1/gh-release/docker"
+    "github.com/r2b1d1/gh-release/github"
 )
 
-type Message struct {
-    Repo string `json:"repo"`
-}
+const releasesPerPage = 10
+
+var stdin = bufio.NewReader(os.Stdin)
 
 func bytesToSI(b int64) string {
     const unit = 1000
@@ -38,107 +34,174 @@ func bytesToSI(b int64) string {
 		float64(b)/float64(div), "kMGTPE"[exp])
 }
 
-func generateRandomString(length int) string {
-	b := make([]byte, length)
-	_, err := rand.Read(b)
-	if err != nil {
-		panic(err)
-	}
-	r := base64.StdEncoding.EncodeToString(b)
-	return r[:len(r)-2]
+func promptLine(prompt string) string {
+    fmt.Print(prompt)
+    line, _ := stdin.ReadString('\n')
+    return strings.TrimSpace(line)
 }
 
-func onReceived(repos []string) mqtt.MessageHandler {
-    return func (client mqtt.Client, msg mqtt.Message) {
-        logger.Info("Received message: %s from topic: %s", msg.Payload(), msg.Topic())
-        message := &Message{}
-        err := json.Unmarshal(msg.Payload(), message)
-        if err != nil {
-            logger.Error("Failed to read json: %s", err)
+func promptToken(prompt string) string {
+    fmt.Print(prompt)
+    fd := int(os.Stdin.Fd())
+    if !term.IsTerminal(fd) {
+        line, _ := stdin.ReadString('\n')
+        return strings.TrimSpace(line)
+    }
+    token, err := term.ReadPassword(fd)
+    fmt.Println()
+    if err != nil {
+        return ""
+    }
+    return strings.TrimSpace(string(token))
+}
+
+func releaseLabel(r github.Release) string {
+    tag := r.TagName
+    if tag == "" {
+        tag = r.Name
+    }
+    if tag == "" {
+        tag = "(untitled)"
+    }
+    return fmt.Sprintf("%s (published %s, %d asset(s))", tag, r.PublishedAt, len(r.Assets))
+}
+
+func listAndChoose(owner string, name string, token string, releases []github.Release, hasNext bool, page int) (github.Release, error) {
+    for {
+        fmt.Printf("\nReleases for %s/%s (page %d):\n", owner, name, page)
+        for i, r := range releases {
+            fmt.Printf("  %d) %s\n", i+1, releaseLabel(r))
+        }
+
+        choice := promptLine("[1-" + strconv.Itoa(len(releases)) + "] select  ·  [n] next page  ·  [p] prev page  ·  [q] quit: ")
+
+        switch choice {
+        case "q", "Q":
+            return github.Release{}, fmt.Errorf("cancelled")
+        case "n", "N":
+            if !hasNext {
+                fmt.Println("Already on the last page.")
+                continue
+            }
+            next, nextHasNext, err := github.ListReleasesPage(owner, name, token, page+1, releasesPerPage)
+            if err != nil {
+                return github.Release{}, err
+            }
+            releases, hasNext, page = next, nextHasNext, page+1
+        case "p", "P":
+            if page <= 1 {
+                fmt.Println("Already on the first page.")
+                continue
+            }
+            prev, _, err := github.ListReleasesPage(owner, name, token, page-1, releasesPerPage)
+            if err != nil {
+                return github.Release{}, err
+            }
+            releases, hasNext, page = prev, true, page-1
+        default:
+            idx, err := strconv.Atoi(choice)
+            if err != nil || idx < 1 || idx > len(releases) {
+                fmt.Println("Invalid selection, try again.")
+                continue
+            }
+            return releases[idx-1], nil
+        }
+    }
+}
+
+func chooseAsset(release github.Release) (github.Asset, error) {
+    if len(release.Assets) == 0 {
+        return github.Asset{}, fmt.Errorf("release %s has no assets", releaseLabel(release))
+    }
+    if len(release.Assets) == 1 {
+        return release.Assets[0], nil
+    }
+
+    for {
+        fmt.Println("\nThis release has multiple assets:")
+        for i, a := range release.Assets {
+            fmt.Printf("  %d) %s (%s)\n", i+1, a.Name, bytesToSI(a.Size))
+        }
+        choice := promptLine("[1-" + strconv.Itoa(len(release.Assets)) + "] select asset: ")
+        idx, err := strconv.Atoi(choice)
+        if err != nil || idx < 1 || idx > len(release.Assets) {
+            fmt.Println("Invalid selection, try again.")
+            continue
+        }
+        return release.Assets[idx-1], nil
+    }
+}
+
+func newProgressPrinter() func(read int64, total int64) {
+    lastPercent := -1
+    return func(read int64, total int64) {
+        if total <= 0 {
+            fmt.Printf("\r  %s", bytesToSI(read))
             return
         }
-        for _, repo := range repos {
-            if repo == message.Repo {
-                release, err := github.GetReleaseInfo(message.Repo)
-                if err != nil {
-                    logger.Error("Failed to get release info for %s: %s", message.Repo, err)
-                    continue
-                }
-                logger.Info("%s => Found: %s, created: %s, published: %s, assests: %d",
-                    message.Repo, release.Name, release.CreatedAt, release.PublishedAt,
-                    len(release.Assets))
-                if len(release.Assets) > 0 {
-                    for _, asset := range release.Assets {
-                        logger.Info("Dowloading => %s, created: %s, %s", asset.Name,
-                            asset.CreatedAt, bytesToSI(asset.Size))
-                        tar, err := github.Download(asset)
-                        if err != nil {
-                            logger.Error("Failed to download %s: %s", asset.Name, err)
-                            continue
-                        }
-                        logger.Info("Loading %s to docker", asset.Name)
-                        err = docker.Load(tar)
-                        if err != nil {
-                            logger.Error("Failed to load %s to docker: %s", asset.Name, err)
-                            continue
-                        }
-                        logger.Info("Image loaded")
-                    }
-                }
-            }
+        percent := int(float64(read) / float64(total) * 100)
+        if percent == lastPercent {
+            return
         }
+        lastPercent = percent
+        fmt.Printf("\r  %s / %s (%d%%)", bytesToSI(read), bytesToSI(total), percent)
     }
-}
-
-func onConnect(topic string, repos []string) mqtt.OnConnectHandler {
-    return func (client mqtt.Client) {
-        logger.Info("Connected")
-        token := client.Subscribe(topic, 1, onReceived(repos))
-        if token.Wait() && token.Error() != nil {
-	        logger.Error("%s", token.Error())
-	    }
-    }
-}
-
-func onConnectLost(client mqtt.Client, err error) {
-    logger.Error("Connection lost: %s", err)
 }
 
 func main() {
-    home, err := os.UserHomeDir()
+    owner := promptLine("Enter the repository owner: ")
+    name := promptLine("Enter the repository name: ")
+
+    token := ""
+    releases, hasNext, err := github.ListReleasesPage(owner, name, token, 1, releasesPerPage)
     if err != nil {
-        logger.Error("Failed to get user home dir: %s", err.Error())
-        return
+        token = promptToken(fmt.Sprintf("This repository requires a token to access (%s/%s) — enter a GitHub personal access token: ", owner, name))
+        releases, hasNext, err = github.ListReleasesPage(owner, name, token, 1, releasesPerPage)
+        if err != nil {
+            fmt.Fprintln(os.Stderr, "Failed to list releases:", err)
+            os.Exit(1)
+        }
     }
 
-    conf := config.Config{}
-    err = conf.ParseConfig(path.Join(home, "/.grs/conf.yaml"))
+    if len(releases) == 0 {
+        fmt.Fprintln(os.Stderr, "No releases found.")
+        os.Exit(1)
+    }
+
+    release, err := listAndChoose(owner, name, token, releases, hasNext, 1)
     if err != nil {
-        logger.Error("Failed to load config file: %s", err)
-        return
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
     }
 
-    logger.Setup(conf.Logging)
-
-    sig := make(chan os.Signal, 2)
-    signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-
-    opts := mqtt.NewClientOptions()
-    opts.AddBroker(conf.Mqtt.Url)
-    opts.SetClientID("grs_" + generateRandomString(10))
-    opts.SetCleanSession(true)
-    opts.SetAutoReconnect(true)
-    opts.SetKeepAlive(time.Duration(60))
-    opts.SetProtocolVersion(5)
-    opts.OnConnect = onConnect(conf.Mqtt.Topic, conf.Repos)
-    opts.OnConnectionLost = onConnectLost
-
-    client := mqtt.NewClient(opts)
-    if token := client.Connect(); token.Wait() && token.Error() != nil {
-        logger.Critical("Failed to connect: %s", token.Error())
-    } else {
-        logger.Info("Connecting ...")
+    asset, err := chooseAsset(release)
+    if err != nil {
+        fmt.Fprintln(os.Stderr, err)
+        os.Exit(1)
     }
-    <-sig
-    client.Disconnect(250)
+
+    fmt.Printf("\nDownloading %s:\n", asset.Name)
+    tar, err := github.Download(asset, token, newProgressPrinter())
+    fmt.Println()
+    if err != nil {
+        fmt.Fprintln(os.Stderr, "Download failed:", err)
+        os.Exit(1)
+    }
+    fmt.Println("Download complete.")
+
+    choice := promptLine("\n[1] Save the file only  [2] Load it into Docker now: ")
+    switch choice {
+    case "2":
+        if err := docker.Load(tar); err != nil {
+            fmt.Fprintln(os.Stderr, "docker load failed:", err)
+            os.Exit(1)
+        }
+        fmt.Println("Image loaded into Docker.")
+    default:
+        if err := os.WriteFile(asset.Name, tar, 0644); err != nil {
+            fmt.Fprintln(os.Stderr, "Failed to save file:", err)
+            os.Exit(1)
+        }
+        fmt.Printf("Saved to %s\n", asset.Name)
+    }
 }
