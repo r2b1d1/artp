@@ -1,12 +1,24 @@
-all: amd64
+BINARY := grs
+ARCHES := amd64 arm64
+BINARIES := $(ARCHES:%=$(BINARY)-linux-%)
 
-.PHONY: amd64
-amd64:
-	@GOOS=linux GOARCH=amd64 go build -x -o grs main.go
+.PHONY: all
+all: test build
+
+.PHONY: build
+build: $(BINARIES)
+
+$(BINARY)-linux-%:
+	@GOOS=linux GOARCH=$* go build -o $@ .
+
+.PHONY: test
+test:
+	@go test ./...
 
 .PHONY: install
-install:
-	@cp ./grs /usr/bin/grs
+install: $(BINARY)-linux-$(shell go env GOARCH)
+	@cp ./$(BINARY)-linux-$(shell go env GOARCH) /usr/bin/$(BINARY)
+
 .PHONY: clean
 clean:
-	@rm -rf grs
+	@rm -f $(BINARIES)

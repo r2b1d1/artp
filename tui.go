@@ -1,0 +1,711 @@
+package main
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/charmbracelet/bubbles/progress"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/textinput"
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/r2b1d1/gh-release/github"
+)
+
+const releasesPerPage = 10
+
+type screen int
+
+const (
+	screenOwner screen = iota
+	screenRepo
+	screenUnlockToken
+	screenToken
+	screenSaveChoice
+	screenSetPassword
+	screenReleases
+	screenAssets
+	screenDownloading
+	screenAction
+	screenDone
+	screenError
+)
+
+type releasesMsg struct {
+	releases []github.Release
+	hasNext  bool
+	page     int
+	err      error
+}
+
+type downloadProgressMsg struct {
+	read  int64
+	total int64
+}
+
+type downloadDoneMsg struct {
+	data []byte
+	err  error
+}
+
+type actionDoneMsg struct {
+	message string
+	err     error
+}
+
+var (
+	colorPrimary = lipgloss.AdaptiveColor{Light: "#5B21B6", Dark: "#A78BFA"}
+	colorMuted   = lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#9CA3AF"}
+	colorError   = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"}
+	colorSuccess = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"}
+
+	titleStyle    = lipgloss.NewStyle().Bold(true).Foreground(colorPrimary)
+	subtitleStyle = lipgloss.NewStyle().Foreground(colorMuted)
+	helpStyle     = lipgloss.NewStyle().Foreground(colorMuted)
+	selectedStyle = lipgloss.NewStyle().Foreground(colorPrimary).Bold(true)
+	normalStyle   = lipgloss.NewStyle()
+	errorStyle    = lipgloss.NewStyle().Foreground(colorError)
+	successStyle  = lipgloss.NewStyle().Foreground(colorSuccess)
+	boxStyle      = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(colorPrimary).Padding(1, 3)
+)
+
+type model struct {
+	screen screen
+	width  int
+	height int
+
+	ownerInput           textinput.Model
+	repoInput            textinput.Model
+	tokenInput           textinput.Model
+	passwordInput        textinput.Model
+	newPasswordInput     textinput.Model
+	confirmPasswordInput textinput.Model
+	confirmingPassword   bool
+	saveChoiceCursor     int
+
+	owner          string
+	name           string
+	token          string
+	tokenConfirmed bool
+
+	loading bool
+	spinner spinner.Model
+
+	releases    []github.Release
+	page        int
+	hasNext     bool
+	cursor      int
+	release     github.Release
+	assetCursor int
+	asset       github.Asset
+
+	progress progress.Model
+	read     int64
+	total    int64
+	tarData  []byte
+
+	actionCursor int
+
+	inlineErr string
+	fatalErr  string
+	doneMsg   string
+}
+
+func initialModel() model {
+	owner := textinput.New()
+	owner.Placeholder = "octocat"
+	owner.Focus()
+	owner.CharLimit = 100
+	owner.Width = 40
+
+	repo := textinput.New()
+	repo.Placeholder = "Hello-World"
+	repo.CharLimit = 100
+	repo.Width = 40
+
+	token := textinput.New()
+	token.Placeholder = "ghp_xxxxxxxxxxxxxxxxxxxx"
+	token.CharLimit = 255
+	token.Width = 50
+
+	password := textinput.New()
+	password.Placeholder = "password"
+	password.EchoMode = textinput.EchoPassword
+	password.EchoCharacter = '•'
+	password.CharLimit = 255
+	password.Width = 40
+
+	newPassword := textinput.New()
+	newPassword.Placeholder = "password"
+	newPassword.EchoMode = textinput.EchoPassword
+	newPassword.EchoCharacter = '•'
+	newPassword.CharLimit = 255
+	newPassword.Width = 40
+
+	confirmPassword := textinput.New()
+	confirmPassword.Placeholder = "password"
+	confirmPassword.EchoMode = textinput.EchoPassword
+	confirmPassword.EchoCharacter = '•'
+	confirmPassword.CharLimit = 255
+	confirmPassword.Width = 40
+
+	s := spinner.New()
+	s.Spinner = spinner.Dot
+	s.Style = selectedStyle
+
+	p := progress.New(progress.WithDefaultGradient())
+
+	return model{
+		screen:               screenOwner,
+		ownerInput:           owner,
+		repoInput:            repo,
+		tokenInput:           token,
+		passwordInput:        password,
+		newPasswordInput:     newPassword,
+		confirmPasswordInput: confirmPassword,
+		spinner:              s,
+		progress:             p,
+		page:                 1,
+	}
+}
+
+func (m model) Init() tea.Cmd {
+	return tea.Batch(textinput.Blink, m.spinner.Tick)
+}
+
+func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.width, m.height = msg.Width, msg.Height
+		m.progress.Width = min(50, m.width-10)
+		return m, nil
+
+	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		return m.handleKey(msg)
+
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		return m, cmd
+
+	case releasesMsg:
+		return m.handleReleasesMsg(msg)
+
+	case downloadProgressMsg:
+		m.read, m.total = msg.read, msg.total
+		return m, nil
+
+	case downloadDoneMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.fatalErr = fmt.Sprintf("Download failed: %s", msg.err)
+			m.screen = screenError
+			return m, nil
+		}
+		m.tarData = msg.data
+		m.screen = screenAction
+		return m, nil
+
+	case actionDoneMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.fatalErr = msg.err.Error()
+			m.screen = screenError
+			return m, nil
+		}
+		m.doneMsg = msg.message
+		m.screen = screenDone
+		return m, nil
+	}
+
+	return m, nil
+}
+
+func (m *model) handleReleasesMsg(msg releasesMsg) (tea.Model, tea.Cmd) {
+	m.loading = false
+	if msg.err != nil {
+		switch m.screen {
+		case screenUnlockToken:
+			m.inlineErr = "The stored token is no longer valid for this repository."
+			m.token = ""
+			m.tokenConfirmed = false
+			m.screen = screenToken
+			m.tokenInput.SetValue("")
+			m.tokenInput.Focus()
+		case screenToken:
+			m.inlineErr = fmt.Sprintf("That token didn't work: %s", msg.err)
+			m.tokenInput.SetValue("")
+		default: // screenRepo: anonymous attempt failed
+			m.inlineErr = ""
+			if tokenFileExists() {
+				m.screen = screenUnlockToken
+				m.passwordInput.SetValue("")
+				m.passwordInput.Focus()
+			} else {
+				m.screen = screenToken
+				m.tokenInput.Focus()
+			}
+		}
+		return m, nil
+	}
+
+	if len(msg.releases) == 0 {
+		m.fatalErr = "No releases found for this repository."
+		m.screen = screenError
+		return m, nil
+	}
+
+	m.releases = msg.releases
+	m.hasNext = msg.hasNext
+	m.page = msg.page
+	m.cursor = 0
+	m.inlineErr = ""
+
+	if m.token != "" {
+		m.tokenConfirmed = true
+	}
+
+	if m.screen == screenToken {
+		// a freshly typed-in token just validated successfully; offer to store it
+		m.screen = screenSaveChoice
+		m.saveChoiceCursor = 0
+		return m, nil
+	}
+
+	m.screen = screenReleases
+	return m, nil
+}
+
+func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	switch m.screen {
+	case screenOwner:
+		return m.updateTextInput(&m.ownerInput, msg, func() (tea.Model, tea.Cmd) {
+			if strings.TrimSpace(m.ownerInput.Value()) == "" {
+				return m, nil
+			}
+			m.owner = strings.TrimSpace(m.ownerInput.Value())
+			m.screen = screenRepo
+			m.repoInput.Focus()
+			return m, textinput.Blink
+		})
+
+	case screenRepo:
+		return m.updateTextInput(&m.repoInput, msg, func() (tea.Model, tea.Cmd) {
+			if strings.TrimSpace(m.repoInput.Value()) == "" {
+				return m, nil
+			}
+			m.name = strings.TrimSpace(m.repoInput.Value())
+			m.loading = true
+			return m, fetchReleasesCmd(m.owner, m.name, "", 1)
+		})
+
+	case screenToken:
+		return m.updateTextInput(&m.tokenInput, msg, func() (tea.Model, tea.Cmd) {
+			if strings.TrimSpace(m.tokenInput.Value()) == "" {
+				return m, nil
+			}
+			m.token = strings.TrimSpace(m.tokenInput.Value())
+			m.inlineErr = ""
+			m.loading = true
+			return m, fetchReleasesCmd(m.owner, m.name, m.token, 1)
+		})
+
+	case screenUnlockToken:
+		if msg.String() == "esc" {
+			m.inlineErr = ""
+			m.screen = screenToken
+			m.tokenInput.Focus()
+			return m, nil
+		}
+		return m.updateTextInput(&m.passwordInput, msg, func() (tea.Model, tea.Cmd) {
+			password := m.passwordInput.Value()
+			if password == "" {
+				return m, nil
+			}
+			token, err := loadToken(password)
+			if err != nil {
+				m.inlineErr = "Incorrect password, or the stored token file is corrupted."
+				m.passwordInput.SetValue("")
+				return m, nil
+			}
+			m.token = token
+			m.inlineErr = ""
+			m.loading = true
+			return m, fetchReleasesCmd(m.owner, m.name, m.token, 1)
+		})
+
+	case screenSaveChoice:
+		switch msg.String() {
+		case "up", "k", "down", "j":
+			m.saveChoiceCursor = 1 - m.saveChoiceCursor
+		case "enter":
+			if m.saveChoiceCursor == 0 {
+				m.screen = screenSetPassword
+				m.confirmingPassword = false
+				m.newPasswordInput.SetValue("")
+				m.newPasswordInput.Focus()
+			} else {
+				m.screen = screenReleases
+			}
+		}
+		return m, nil
+
+	case screenSetPassword:
+		if !m.confirmingPassword {
+			return m.updateTextInput(&m.newPasswordInput, msg, func() (tea.Model, tea.Cmd) {
+				if m.newPasswordInput.Value() == "" {
+					return m, nil
+				}
+				m.confirmingPassword = true
+				m.inlineErr = ""
+				m.confirmPasswordInput.SetValue("")
+				m.confirmPasswordInput.Focus()
+				return m, nil
+			})
+		}
+		return m.updateTextInput(&m.confirmPasswordInput, msg, func() (tea.Model, tea.Cmd) {
+			if m.confirmPasswordInput.Value() != m.newPasswordInput.Value() {
+				m.inlineErr = "Passwords didn't match, try again."
+				m.confirmingPassword = false
+				m.newPasswordInput.SetValue("")
+				m.newPasswordInput.Focus()
+				return m, nil
+			}
+			if err := saveToken(m.token, m.newPasswordInput.Value()); err != nil {
+				m.inlineErr = fmt.Sprintf("Failed to save token: %s", err)
+			} else {
+				m.inlineErr = ""
+			}
+			m.confirmingPassword = false
+			m.screen = screenReleases
+			return m, nil
+		})
+
+	case screenReleases:
+		switch msg.String() {
+		case "up", "k":
+			if m.cursor > 0 {
+				m.cursor--
+			}
+		case "down", "j":
+			if m.cursor < len(m.releases)-1 {
+				m.cursor++
+			}
+		case "right", "l", "n":
+			if m.hasNext && !m.loading {
+				m.loading = true
+				return m, fetchReleasesCmd(m.owner, m.name, m.token, m.page+1)
+			}
+		case "left", "h", "p":
+			if m.page > 1 && !m.loading {
+				m.loading = true
+				return m, fetchReleasesCmd(m.owner, m.name, m.token, m.page-1)
+			}
+		case "enter":
+			m.release = m.releases[m.cursor]
+			if len(m.release.Assets) == 0 {
+				m.inlineErr = fmt.Sprintf("%s has no assets.", releaseLabel(m.release))
+				return m, nil
+			}
+			m.inlineErr = ""
+			if len(m.release.Assets) == 1 {
+				m.asset = m.release.Assets[0]
+				m.loading = true
+				m.read, m.total = 0, m.asset.Size
+				m.screen = screenDownloading
+				return m, downloadCmd(m.asset, m.token)
+			}
+			m.assetCursor = 0
+			m.screen = screenAssets
+		}
+		return m, nil
+
+	case screenAssets:
+		switch msg.String() {
+		case "up", "k":
+			if m.assetCursor > 0 {
+				m.assetCursor--
+			}
+		case "down", "j":
+			if m.assetCursor < len(m.release.Assets)-1 {
+				m.assetCursor++
+			}
+		case "esc":
+			m.screen = screenReleases
+		case "enter":
+			m.asset = m.release.Assets[m.assetCursor]
+			m.loading = true
+			m.read, m.total = 0, m.asset.Size
+			m.screen = screenDownloading
+			return m, downloadCmd(m.asset, m.token)
+		}
+		return m, nil
+
+	case screenAction:
+		switch msg.String() {
+		case "up", "k", "down", "j":
+			m.actionCursor = 1 - m.actionCursor
+		case "enter":
+			m.loading = true
+			if m.actionCursor == 0 {
+				return m, saveCmd(m.asset.Name, m.tarData)
+			}
+			return m, dockerLoadCmd(m.tarData)
+		}
+		return m, nil
+
+	case screenDone, screenError:
+		return m, tea.Quit
+	}
+
+	return m, nil
+}
+
+func (m *model) updateTextInput(input *textinput.Model, msg tea.KeyMsg, onEnter func() (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
+	if msg.String() == "enter" {
+		return onEnter()
+	}
+	var cmd tea.Cmd
+	*input, cmd = input.Update(msg)
+	return m, cmd
+}
+
+func releaseLabel(r github.Release) string {
+	tag := r.TagName
+	if tag == "" {
+		tag = r.Name
+	}
+	if tag == "" {
+		tag = "(untitled)"
+	}
+	return tag
+}
+
+func (m model) View() string {
+	var body string
+	switch m.screen {
+	case screenOwner:
+		body = m.viewOwner()
+	case screenRepo:
+		body = m.viewRepo()
+	case screenToken:
+		body = m.viewToken()
+	case screenUnlockToken:
+		body = m.viewUnlockToken()
+	case screenSaveChoice:
+		body = m.viewSaveChoice()
+	case screenSetPassword:
+		body = m.viewSetPassword()
+	case screenReleases:
+		body = m.viewReleases()
+	case screenAssets:
+		body = m.viewAssets()
+	case screenDownloading:
+		body = m.viewDownloading()
+	case screenAction:
+		body = m.viewAction()
+	case screenDone:
+		body = m.viewDone()
+	case screenError:
+		body = m.viewError()
+	}
+
+	content := boxStyle.Render(lipgloss.NewStyle().Width(maxBodyWidth).Render(body))
+	if m.width > 0 && m.height > 0 {
+		return lipgloss.Place(m.width, m.height, lipgloss.Center, lipgloss.Center, content)
+	}
+	return content
+}
+
+const maxBodyWidth = 64
+
+func (m model) header() string {
+	title := titleStyle.Render("GitHub Release Installer")
+	if m.owner != "" && m.name != "" {
+		info := fmt.Sprintf("%s/%s", m.owner, m.name)
+		if m.tokenConfirmed {
+			info += "  " + successStyle.Render("🔑 ••••••••")
+		}
+		title += "\n" + subtitleStyle.Render(info)
+	}
+	return title + "\n\n"
+}
+
+func (m model) viewOwner() string {
+	return m.header() +
+		"Enter the repository owner (user or organization):\n\n" +
+		m.ownerInput.View() + "\n\n" +
+		helpStyle.Render("enter continue · ctrl+c quit")
+}
+
+func (m model) viewRepo() string {
+	body := m.header() +
+		fmt.Sprintf("Owner: %s\n\n", m.owner) +
+		"Enter the repository name:\n\n" +
+		m.repoInput.View() + "\n\n"
+	if m.loading {
+		body += m.spinner.View() + " Checking repository access...\n\n"
+	}
+	body += helpStyle.Render("enter continue · ctrl+c quit")
+	return body
+}
+
+func (m model) viewToken() string {
+	body := m.header() +
+		"This repository needs a personal access token to access.\n" +
+		helpStyle.Render("It stays in memory only, unless you choose to save it (encrypted) once it's confirmed working.") + "\n\n" +
+		m.tokenInput.View() + "\n\n"
+	if m.inlineErr != "" {
+		body += errorStyle.Render(m.inlineErr) + "\n\n"
+	}
+	if m.loading {
+		body += m.spinner.View() + " Verifying token...\n\n"
+	}
+	body += helpStyle.Render("enter continue · ctrl+c quit")
+	return body
+}
+
+func (m model) viewUnlockToken() string {
+	body := m.header() +
+		"A saved token was found for this tool.\n" +
+		helpStyle.Render("Enter your password to unlock it.") + "\n\n" +
+		m.passwordInput.View() + "\n\n"
+	if m.inlineErr != "" {
+		body += errorStyle.Render(m.inlineErr) + "\n\n"
+	}
+	if m.loading {
+		body += m.spinner.View() + " Verifying token...\n\n"
+	}
+	body += helpStyle.Render("enter continue · esc use a new token · ctrl+c quit")
+	return body
+}
+
+func (m model) viewSaveChoice() string {
+	body := m.header() + "Save this token (encrypted) for future use?\n\n"
+	options := []string{"Yes, save it", "No, just for this run"}
+	for i, o := range options {
+		if i == m.saveChoiceCursor {
+			body += selectedStyle.Render("› "+o) + "\n"
+		} else {
+			body += normalStyle.Render("  "+o) + "\n"
+		}
+	}
+	body += "\n" + helpStyle.Render("↑/↓ move · enter select · ctrl+c quit")
+	return body
+}
+
+func (m model) viewSetPassword() string {
+	body := m.header()
+	if !m.confirmingPassword {
+		body += "Choose a password to encrypt the token with:\n\n" + m.newPasswordInput.View() + "\n\n"
+	} else {
+		body += "Confirm the password:\n\n" + m.confirmPasswordInput.View() + "\n\n"
+	}
+	if m.inlineErr != "" {
+		body += errorStyle.Render(m.inlineErr) + "\n\n"
+	}
+	body += helpStyle.Render("enter continue · ctrl+c quit")
+	return body
+}
+
+func (m model) viewReleases() string {
+	body := m.header() + fmt.Sprintf("Releases (page %d):\n\n", m.page)
+	for i, r := range m.releases {
+		line := fmt.Sprintf("%s  (%s, %d asset(s))", releaseLabel(r), r.PublishedAt, len(r.Assets))
+		if i == m.cursor {
+			body += selectedStyle.Render("› "+line) + "\n"
+		} else {
+			body += normalStyle.Render("  "+line) + "\n"
+		}
+	}
+	body += "\n"
+	if m.inlineErr != "" {
+		body += errorStyle.Render(m.inlineErr) + "\n\n"
+	}
+	if m.loading {
+		body += m.spinner.View() + " Loading...\n\n"
+	}
+	hints := "↑/↓ move · enter select"
+	if m.hasNext {
+		hints += " · → next page"
+	}
+	if m.page > 1 {
+		hints += " · ← prev page"
+	}
+	body += helpStyle.Render(hints + " · ctrl+c quit")
+	return body
+}
+
+func (m model) viewAssets() string {
+	body := m.header() + fmt.Sprintf("%s has multiple assets, pick one:\n\n", releaseLabel(m.release))
+	for i, a := range m.release.Assets {
+		line := fmt.Sprintf("%s (%s)", a.Name, bytesToSI(a.Size))
+		if i == m.assetCursor {
+			body += selectedStyle.Render("› "+line) + "\n"
+		} else {
+			body += normalStyle.Render("  "+line) + "\n"
+		}
+	}
+	body += "\n" + helpStyle.Render("↑/↓ move · enter select · esc back · ctrl+c quit")
+	return body
+}
+
+func (m model) viewDownloading() string {
+	percent := 0.0
+	if m.total > 0 {
+		percent = float64(m.read) / float64(m.total)
+	}
+	body := m.header() +
+		fmt.Sprintf("Downloading %s...\n\n", m.asset.Name) +
+		m.progress.ViewAs(percent) + "\n\n" +
+		fmt.Sprintf("%s / %s", bytesToSI(m.read), bytesToSI(m.total)) + "\n\n" +
+		helpStyle.Render("ctrl+c quit")
+	return body
+}
+
+func (m model) viewAction() string {
+	body := m.header() + fmt.Sprintf("Downloaded %s. What now?\n\n", m.asset.Name)
+	options := []string{"Save the file only", "Load it into Docker now"}
+	for i, o := range options {
+		if i == m.actionCursor {
+			body += selectedStyle.Render("› "+o) + "\n"
+		} else {
+			body += normalStyle.Render("  "+o) + "\n"
+		}
+	}
+	body += "\n"
+	if m.loading {
+		body += m.spinner.View() + " Working...\n\n"
+	}
+	body += helpStyle.Render("↑/↓ move · enter select · ctrl+c quit")
+	return body
+}
+
+func (m model) viewDone() string {
+	return m.header() + successStyle.Render(m.doneMsg) + "\n\n" + helpStyle.Render("press any key to exit")
+}
+
+func (m model) viewError() string {
+	return m.header() + errorStyle.Render(m.fatalErr) + "\n\n" + helpStyle.Render("press any key to exit")
+}
+
+func bytesToSI(b int64) string {
+	const unit = 1000
+
+	if b < unit {
+		return fmt.Sprintf("%d B", b)
+	}
+
+	div, exp := int64(unit), 0
+	for n := b / unit; n >= unit; n /= unit {
+		div *= unit
+		exp++
+	}
+
+	return fmt.Sprintf("%.1f %cB",
+		float64(b)/float64(div), "kMGTPE"[exp])
+}

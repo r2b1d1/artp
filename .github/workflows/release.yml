@@ -33,11 +33,12 @@ jobs:
         echo "PREVIOUS_TAG=$PREVIOUS_TAG" >> $GITHUB_ENV
         echo "TOTAL_TAGS=$TOTAL_TAGS" >> $GITHUB_ENV
 
-    - name: Build binary
+    - name: Build and test binaries
       run: |
         mkdir release
         make
-        mv grs release/${NAME}-${VERSION}-linux-amd64
+        mv grs-linux-amd64 release/${NAME}-${VERSION}-linux-amd64
+        mv grs-linux-arm64 release/${NAME}-${VERSION}-linux-arm64
 
     - name: Generate Changelog All
       if: env.TOTAL_TAGS == '1'
@@ -55,4 +56,4 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         body_path: release/changelog
-        files: release/${{ env.NAME }}-${{ env.VERSION }}-linux-amd64
+        files: release/${{ env.NAME }}-${{ env.VERSION }}-linux-*

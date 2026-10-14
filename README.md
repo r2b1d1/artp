@@ -14,10 +14,13 @@ The tool will prompt you for:
 1. The repository owner (user or organization).
 2. The repository name.
 3. A personal access token, only if the repository can't be listed
-   anonymously (e.g. it's private). The token is used in memory for that
-   run only — it is never written to disk, logged, or stored anywhere.
+   anonymously (e.g. it's private). If you've saved a token before, you'll
+   be asked for its password to unlock it instead; if that token is no
+   longer valid, you'll be asked for a new one. A freshly entered token can
+   optionally be saved, encrypted with a password of your choosing, for
+   reuse next time (`~/.grs/token.enc`).
 
-It then lists the repository's releases (paginated — `n`/`p` to move
+It then lists the repository's releases (paginated — arrow keys to move
 between pages), lets you pick one, lets you pick an asset if the release
 has more than one, downloads it, and finally asks whether to just save the
 file or load it into Docker.
@@ -28,4 +31,6 @@ file or load it into Docker.
 make
 ```
 
-Produces a `grs` binary for `linux/amd64`.
+Runs the test suite and produces `grs-linux-amd64` and `grs-linux-arm64`
+binaries. Use `make test`, `make build`, or `make install` (installs the
+binary matching your host architecture to `/usr/bin/grs`) individually.
