@@ -55,7 +55,7 @@ type actionDoneMsg struct {
 }
 
 var (
-	colorPrimary = lipgloss.AdaptiveColor{Light: "#5B21B6", Dark: "#A78BFA"}
+	colorPrimary = lipgloss.AdaptiveColor{Light: "#0369A1", Dark: "#38BDF8"}
 	colorMuted   = lipgloss.AdaptiveColor{Light: "#6B7280", Dark: "#9CA3AF"}
 	colorError   = lipgloss.AdaptiveColor{Light: "#B91C1C", Dark: "#F87171"}
 	colorSuccess = lipgloss.AdaptiveColor{Light: "#15803D", Dark: "#4ADE80"}
@@ -106,6 +106,7 @@ type model struct {
 	tarData  []byte
 
 	actionCursor int
+	endCursor    int
 
 	inlineErr string
 	fatalErr  string
@@ -154,7 +155,7 @@ func initialModel() model {
 	s.Spinner = spinner.Dot
 	s.Style = selectedStyle
 
-	p := progress.New(progress.WithDefaultGradient())
+	p := progress.New(progress.WithGradient("#0077B6", "#00B4D8"))
 
 	return model{
 		screen:               screenOwner,
@@ -182,8 +183,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.KeyMsg:
-		if msg.String() == "ctrl+c" {
+		switch msg.String() {
+		case "ctrl+c", "ctrl+q":
 			return m, tea.Quit
+		case "q":
+			if !m.isTextScreen() {
+				return m, tea.Quit
+			}
 		}
 		return m.handleKey(msg)
 
@@ -239,7 +245,16 @@ func (m *model) handleReleasesMsg(msg releasesMsg) (tea.Model, tea.Cmd) {
 		case screenToken:
 			m.inlineErr = fmt.Sprintf("That token didn't work: %s", msg.err)
 			m.tokenInput.SetValue("")
-		default: // screenRepo: anonymous attempt failed
+		default: // screenRepo
+			if m.token != "" {
+				// the token remembered from earlier in this session can't reach this repo
+				m.inlineErr = fmt.Sprintf("Your current token can't access %s/%s: %s", m.owner, m.name, msg.err)
+				m.tokenConfirmed = false
+				m.screen = screenToken
+				m.tokenInput.SetValue("")
+				m.tokenInput.Focus()
+				return m, nil
+			}
 			m.inlineErr = ""
 			if tokenFileExists() {
 				m.screen = screenUnlockToken
@@ -283,6 +298,9 @@ func (m *model) handleReleasesMsg(msg releasesMsg) (tea.Model, tea.Cmd) {
 func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.screen {
 	case screenOwner:
+		if msg.String() == "esc" {
+			return m, tea.Quit
+		}
 		return m.updateTextInput(&m.ownerInput, msg, func() (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(m.ownerInput.Value()) == "" {
 				return m, nil
@@ -294,13 +312,18 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		})
 
 	case screenRepo:
+		if msg.String() == "esc" && !m.loading {
+			m.screen = screenOwner
+			m.ownerInput.Focus()
+			return m, textinput.Blink
+		}
 		return m.updateTextInput(&m.repoInput, msg, func() (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(m.repoInput.Value()) == "" {
 				return m, nil
 			}
 			m.name = strings.TrimSpace(m.repoInput.Value())
 			m.loading = true
-			return m, fetchReleasesCmd(m.owner, m.name, "", 1)
+			return m, fetchReleasesCmd(m.owner, m.name, m.token, 1)
 		})
 
 	case screenToken:
@@ -459,10 +482,58 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case screenDone, screenError:
-		return m, tea.Quit
+		switch msg.String() {
+		case "up", "k", "down", "j":
+			m.endCursor = 1 - m.endCursor
+		case "r":
+			m.resetForNewRepo()
+			return m, textinput.Blink
+		case "enter":
+			if m.endCursor == 1 {
+				return m, tea.Quit
+			}
+			m.resetForNewRepo()
+			return m, textinput.Blink
+		}
+		return m, nil
 	}
 
 	return m, nil
+}
+
+// isTextScreen reports whether the current screen has a focused text input,
+// where a plain "q" must be typed rather than treated as quit.
+func (m *model) isTextScreen() bool {
+	switch m.screen {
+	case screenOwner, screenRepo, screenToken, screenUnlockToken, screenSetPassword:
+		return true
+	}
+	return false
+}
+
+// resetForNewRepo returns to the owner screen for another install, keeping
+// the token already unlocked in this session so it isn't asked for again.
+func (m *model) resetForNewRepo() {
+	prevOwner := m.owner
+
+	m.owner, m.name = "", ""
+	m.releases = nil
+	m.page = 1
+	m.hasNext = false
+	m.cursor, m.assetCursor, m.actionCursor, m.endCursor = 0, 0, 0, 0
+	m.release = github.Release{}
+	m.asset = github.Asset{}
+	m.read, m.total = 0, 0
+	m.tarData = nil
+	m.loading = false
+	m.inlineErr, m.fatalErr, m.doneMsg = "", "", ""
+
+	m.ownerInput.SetValue(prevOwner)
+	m.ownerInput.CursorEnd()
+	m.ownerInput.Focus()
+	m.repoInput.SetValue("")
+	m.repoInput.Blur()
+	m.screen = screenOwner
 }
 
 func (m *model) updateTextInput(input *textinput.Model, msg tea.KeyMsg, onEnter func() (tea.Model, tea.Cmd)) (tea.Model, tea.Cmd) {
@@ -539,7 +610,7 @@ func (m model) viewOwner() string {
 	return m.header() +
 		"Enter the repository owner (user or organization):\n\n" +
 		m.ownerInput.View() + "\n\n" +
-		helpStyle.Render("enter continue · ctrl+c quit")
+		helpStyle.Render("enter continue · esc/ctrl+c quit")
 }
 
 func (m model) viewRepo() string {
@@ -550,7 +621,7 @@ func (m model) viewRepo() string {
 	if m.loading {
 		body += m.spinner.View() + " Checking repository access...\n\n"
 	}
-	body += helpStyle.Render("enter continue · ctrl+c quit")
+	body += helpStyle.Render("enter continue · esc back · ctrl+c quit")
 	return body
 }
 
@@ -594,7 +665,7 @@ func (m model) viewSaveChoice() string {
 			body += normalStyle.Render("  "+o) + "\n"
 		}
 	}
-	body += "\n" + helpStyle.Render("↑/↓ move · enter select · ctrl+c quit")
+	body += "\n" + helpStyle.Render("↑/↓ move · enter select · q quit")
 	return body
 }
 
@@ -636,7 +707,7 @@ func (m model) viewReleases() string {
 	if m.page > 1 {
 		hints += " · ← prev page"
 	}
-	body += helpStyle.Render(hints + " · ctrl+c quit")
+	body += helpStyle.Render(hints + " · q quit")
 	return body
 }
 
@@ -650,7 +721,7 @@ func (m model) viewAssets() string {
 			body += normalStyle.Render("  "+line) + "\n"
 		}
 	}
-	body += "\n" + helpStyle.Render("↑/↓ move · enter select · esc back · ctrl+c quit")
+	body += "\n" + helpStyle.Render("↑/↓ move · enter select · esc back · q quit")
 	return body
 }
 
@@ -681,16 +752,29 @@ func (m model) viewAction() string {
 	if m.loading {
 		body += m.spinner.View() + " Working...\n\n"
 	}
-	body += helpStyle.Render("↑/↓ move · enter select · ctrl+c quit")
+	body += helpStyle.Render("↑/↓ move · enter select · q quit")
 	return body
 }
 
 func (m model) viewDone() string {
-	return m.header() + successStyle.Render(m.doneMsg) + "\n\n" + helpStyle.Render("press any key to exit")
+	return m.header() + successStyle.Render(m.doneMsg) + "\n\n" + m.viewEndMenu()
 }
 
 func (m model) viewError() string {
-	return m.header() + errorStyle.Render(m.fatalErr) + "\n\n" + helpStyle.Render("press any key to exit")
+	return m.header() + errorStyle.Render(m.fatalErr) + "\n\n" + m.viewEndMenu()
+}
+
+func (m model) viewEndMenu() string {
+	var body string
+	options := []string{"Choose another repository", "Exit"}
+	for i, o := range options {
+		if i == m.endCursor {
+			body += selectedStyle.Render("› "+o) + "\n"
+		} else {
+			body += normalStyle.Render("  "+o) + "\n"
+		}
+	}
+	return body + "\n" + helpStyle.Render("↑/↓ move · enter select · r restart · q quit")
 }
 
 func bytesToSI(b int64) string {
