@@ -5,12 +5,12 @@ import (
 	"testing"
 )
 
-// Integration test against the local Docker engine. Point GRS_TEST_IMAGE_TAR
+// Integration test against the local Docker engine. Point ARTP_TEST_IMAGE_TAR
 // at the output of `docker save <small image>`; loading it again is harmless.
 func TestLoadIntegration(t *testing.T) {
-	path := os.Getenv("GRS_TEST_IMAGE_TAR")
+	path := os.Getenv("ARTP_TEST_IMAGE_TAR")
 	if path == "" {
-		t.Skip("GRS_TEST_IMAGE_TAR not set")
+		t.Skip("ARTP_TEST_IMAGE_TAR not set")
 	}
 	data, err := os.ReadFile(path)
 	if err != nil {

@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"testing"
 
-	"github.com/r2b1d1/github-release-service/internal/github"
+	"github.com/r2b1d1/artp/internal/github"
 )
 
 type fakes struct {

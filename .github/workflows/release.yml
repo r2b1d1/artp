@@ -3,58 +3,50 @@ name: Release
 on:
   push:
     tags:
-      - '*'
+      - 'v*'
+
+permissions:
+  contents: read
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
-
+    permissions:
+      contents: write # create the release and upload assets
     steps:
-    - name: Checkout
-      uses: actions/checkout@v3
-      with:
-        fetch-depth: 0
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version-file: go.mod
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
 
-    - name: Prepare env
-      run: |
-        NAME=${GITHUB_REPOSITORY#*/}
-        VERSION=${GITHUB_REF_NAME#v}
-        CURRENT_TAG=$(git tag --sort=-creatordate | head -2 | head -1)
-        PREVIOUS_TAG=$(git tag --sort=-creatordate | head -2 | tail -1)
-        TOTAL_TAGS=$(git tag | wc -l)
-        echo "NAME=$NAME" >> $GITHUB_ENV
-        echo "VERSION=$VERSION" >> $GITHUB_ENV
-        echo "CURRENT_TAG=$CURRENT_TAG" >> $GITHUB_ENV
-        echo "PREVIOUS_TAG=$PREVIOUS_TAG" >> $GITHUB_ENV
-        echo "TOTAL_TAGS=$TOTAL_TAGS" >> $GITHUB_ENV
+      - name: Test and build
+        run: make
 
-    - name: Build and test binaries
-      run: |
-        mkdir release
-        make
-        for f in dist/*; do
-          mv "$f" "release/$(basename "$f" | sed "s/-linux-/-${VERSION}-linux-/")"
-        done
+      - name: Collect assets
+        run: |
+          VERSION=${GITHUB_REF_NAME#v}
+          mkdir release
+          for f in dist/*; do
+            mv "$f" "release/$(basename "$f" | sed "s/-linux-/-${VERSION}-linux-/")"
+          done
+          (cd release && sha256sum * > SHA256SUMS)
 
-    - name: Generate Changelog All
-      if: env.TOTAL_TAGS == '1'
-      run: |
-        echo "__Changes in this release:__" > release/changelog
-        git log --pretty=format:"- __%h__:%s" ${CURRENT_TAG} >> release/changelog
+      - name: Changelog
+        run: |
+          PREVIOUS=$(git describe --tags --abbrev=0 "${GITHUB_REF_NAME}^" 2>/dev/null || true)
+          {
+            echo "__Changes in this release:__"
+            git log --pretty=format:"- __%h__: %s" ${PREVIOUS:+$PREVIOUS..}"${GITHUB_REF_NAME}"
+          } > changelog
 
-    - name: Generate Changelog Delta
-      if: env.TOTAL_TAGS != '1'
-      run: |
-        echo "__Changes in this release:__" > release/changelog
-        git log --pretty=format:"- __%h__:%s" ${PREVIOUS_TAG}...${CURRENT_TAG} >> release/changelog
-
-    - name: Release
-      uses: softprops/action-gh-release@v2
-      with:
-        body_path: release/changelog
-        files: release/*-linux-*
+      - name: Publish
+        uses: softprops/action-gh-release@v2
+        with:
+          body_path: changelog
+          files: release/*

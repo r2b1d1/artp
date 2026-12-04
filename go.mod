@@ -1,4 +1,4 @@
-module github.com/r2b1d1/github-release-service
+module github.com/r2b1d1/artp
 
 go 1.26.0
 

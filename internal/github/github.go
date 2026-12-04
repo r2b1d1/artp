@@ -77,7 +77,7 @@ func buildRequest(url string, download bool, token string) (*http.Request, error
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	req.Header.Set("User-Agent", "github-release-service")
+	req.Header.Set("User-Agent", "artp")
 
 	if download {
 		req.Header.Set("Accept", "application/octet-stream")

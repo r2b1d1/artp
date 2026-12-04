@@ -22,7 +22,7 @@ func tokenFilePath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".grs", "token.enc"), nil
+	return filepath.Join(home, ".artp", "token.enc"), nil
 }
 
 func tokenFileExists() bool {

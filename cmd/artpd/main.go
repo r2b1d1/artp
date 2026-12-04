@@ -1,4 +1,4 @@
-// Command grsd connects to an MQTT broker and, when told about a release of an
+// Command artpd connects to an MQTT broker and, when told about a release of an
 // allowed repository, downloads its assets and loads them into Docker.
 package main
 
@@ -19,14 +19,14 @@ import (
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 	"gopkg.in/natefinch/lumberjack.v2"
 
-	"github.com/r2b1d1/github-release-service/internal/config"
-	"github.com/r2b1d1/github-release-service/internal/docker"
-	"github.com/r2b1d1/github-release-service/internal/github"
+	"github.com/r2b1d1/artp/internal/config"
+	"github.com/r2b1d1/artp/internal/docker"
+	"github.com/r2b1d1/artp/internal/github"
 )
 
 func main() {
 	home, _ := os.UserHomeDir()
-	confPath := flag.String("config", filepath.Join(home, ".grs", "conf.yaml"), "path to the YAML configuration file")
+	confPath := flag.String("config", filepath.Join(home, ".artp", "conf.yaml"), "path to the YAML configuration file")
 	flag.Parse()
 
 	conf, err := config.Load(*confPath)
@@ -63,7 +63,7 @@ func main() {
 
 	opts := mqtt.NewClientOptions()
 	opts.AddBroker(conf.Mqtt.Url)
-	opts.SetClientID("grs_" + clientID)
+	opts.SetClientID("artp_" + clientID)
 	opts.SetCleanSession(true)
 	opts.SetAutoReconnect(true)
 	opts.SetKeepAlive(60 * time.Second)

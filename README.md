@@ -1,38 +1,113 @@
-# Github Release Service
+# Artp — artifact pull
 
-An interactive CLI that lists the releases of a GitHub repository, lets you
-pick a version, downloads the chosen asset (with progress shown), and then
-either saves it to disk or loads it straight into Docker via `docker load`.
+Get GitHub release assets onto a machine, and into Docker, without clicking
+through a browser. Two small programs share the same code:
 
-## Usage
+| Program | What it does |
+|---|---|
+| **`artp`** | Interactive terminal app. Pick a repository and a release, tick the assets you want, and save them or `docker load` them. |
+| **`artpd`** | Daemon. Listens on an MQTT topic and, when a message names an allowed repository, loads the assets of its latest release into Docker. |
 
-```
-./grs
-```
+Both talk to the GitHub releases API, work with public and private
+repositories, and are single static Linux binaries.
 
-The tool will prompt you for:
-1. The repository owner (user or organization).
-2. The repository name.
-3. A personal access token, only if the repository can't be listed
-   anonymously (e.g. it's private). If you've saved a token before, you'll
-   be asked for its password to unlock it instead; if that token is no
-   longer valid, you'll be asked for a new one. A freshly entered token can
-   optionally be saved, encrypted with a password of your choosing, for
-   reuse next time (`~/.grs/token.enc`).
+## Install
 
-It then lists the repository's releases (paginated — arrow keys to move
-between pages), lets you pick one, lets you tick one or more assets
-(space to tick, `a` for all) if the release has more than one, downloads them
-one after another, and asks once whether to just save the files or load them
-into Docker. A failed download doesn't stop the rest; failures are listed at
-the end.
-
-## Build
+Download a binary from the [releases page](../../releases) (a `SHA256SUMS` file is attached), or build from source
+(Go 1.26 or newer):
 
 ```
-make
+make            # vet, test, and build dist/<app>-linux-{amd64,arm64}
+make install    # install both apps to /usr/local/bin (PREFIX=... to change)
 ```
 
-Runs the test suite and produces `grs-linux-amd64` and `grs-linux-arm64`
-binaries. Use `make test`, `make build`, or `make install` (installs the
-binary matching your host architecture to `/usr/bin/grs`) individually.
+## artp (interactive)
+
+```
+artp
+```
+
+You are asked for:
+
+1. The repository owner and name.
+2. A personal access token, only when the repository can't be listed
+   anonymously (for example a private one). A token that works can be saved,
+   encrypted with a password you choose, to `~/.artp/token.enc`; next time
+   you only enter that password.
+
+Then:
+
+- Pick a release (arrow keys, `←`/`→` for pages).
+- If it has several assets, tick the ones you want: `space` ticks, `a` ticks
+  all, `enter` downloads. With nothing ticked, `enter` takes the highlighted one.
+- Choose once whether to **save the files** to the current directory or
+  **load them into Docker**; the choice applies to every asset in the batch.
+- A failed download doesn't stop the rest. Failures are listed at the end.
+- Afterwards you can pick another repository without restarting. `ctrl+c` quits at any point (`q` too, except while typing).
+
+The token is kept in memory only, unless you choose to save it. Saved tokens
+use Argon2id to derive an AES-256-GCM key from your password.
+
+## artpd (daemon)
+
+The daemon subscribes to an MQTT topic. Each message is JSON:
+
+```json
+{ "repo": "owner/name" }
+```
+
+If `owner/name` is in the `repos` allow list, the daemon fetches that
+repository's latest release and loads every asset into Docker (so assets are
+expected to be `docker save` tarballs). Anything else is logged and ignored.
+
+Copy [`examples/artpd.yaml`](examples/artpd.yaml) to
+`~/.artp/conf.yaml` (or pass `-config path`), edit it, then run:
+
+```
+GITHUB_TOKEN=... artpd
+```
+
+`GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
+fine-grained token with read-only access to the repositories in your list.
+
+### Docker
+
+```
+docker build -t artpd .
+docker run -d --name artpd \
+  -v "$PWD/conf.yaml:/config/conf.yaml:ro" \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  --group-add "$(stat -c %g /var/run/docker.sock)" \
+  -e GITHUB_TOKEN \
+  artpd
+```
+
+## Security notes
+
+- **Docker socket.** Whoever can reach the Docker socket controls the host.
+  The daemon needs it to load images, so only run it where that is acceptable.
+- **Who can trigger it.** Anyone who can publish to the MQTT topic can make the
+  daemon download and load the latest release of an allowed repository. Use a
+  broker with TLS and authentication, and keep the allow list short. Only list
+  repositories whose releases you trust to contain images.
+- **Tokens.** Never put tokens in the config file or on the command line. The
+  interactive app never writes one to disk unless you ask it to.
+- Asset names from GitHub are reduced to a plain file name before saving, so a
+  hostile name can't write outside the current directory.
+
+## Development
+
+```
+make test                  # go vet + go test ./...
+ARTP_TEST_IMAGE_TAR=image.tar go test ./internal/docker
+                           # optional: check loading against a local Docker
+                           # engine, with the output of `docker save <image>`
+```
+
+Layout: `cmd/artp` (terminal app), `cmd/artpd` (daemon),
+`internal/github` (API client), `internal/docker` (image loading),
+`internal/config` (daemon config).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

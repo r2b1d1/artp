@@ -7,7 +7,7 @@ import (
 
 	mqtt "github.com/eclipse/paho.mqtt.golang"
 
-	"github.com/r2b1d1/github-release-service/internal/github"
+	"github.com/r2b1d1/artp/internal/github"
 )
 
 // maxMessageSize bounds what we are willing to parse from the broker.

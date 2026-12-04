@@ -1,4 +1,4 @@
-APPS   := grs grsd
+APPS   := artp artpd
 ARCHES := amd64 arm64
 DIST   := dist
 PREFIX ?= /usr/local

@@ -22,7 +22,7 @@ go.work
 go.work.sum
 
 /dist/
-/grs
-/grsd
+/artp
+/artpd
 .env
 *.log

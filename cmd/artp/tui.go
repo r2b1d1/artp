@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/r2b1d1/github-release-service/internal/github"
+	"github.com/r2b1d1/artp/internal/github"
 )
 
 const releasesPerPage = 10
@@ -686,7 +686,7 @@ func (m model) View() string {
 const maxBodyWidth = 64
 
 func (m model) header() string {
-	title := titleStyle.Render("GitHub Release Installer")
+	title := titleStyle.Render("Artp")
 	if m.owner != "" && m.name != "" {
 		info := fmt.Sprintf("%s/%s", m.owner, m.name)
 		if m.tokenConfirmed {

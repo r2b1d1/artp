@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/r2b1d1/github-release-service/internal/github"
+	"github.com/r2b1d1/artp/internal/github"
 )
 
 func TestHandleReleasesMsgOffersSaveAfterFreshToken(t *testing.T) {

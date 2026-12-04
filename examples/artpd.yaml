@@ -1,0 +1,19 @@
+# Example configuration for artpd.
+# Default location: ~/.artp/conf.yaml (override with -config).
+
+logging:
+  level: 3            # 0-1 error, 2 warning, 3 info, 4 debug
+  file: ''            # optional: also write logs to this file (rotated)
+  maxSize: 20         # megabytes before rotating
+  maxBackups: 3       # rotated files to keep
+  maxAge: 30          # days to keep rotated files
+  compress: true      # gzip rotated files
+
+# Only these repositories can trigger a download. Matching ignores case.
+repos:
+  - owner1/name1
+  - owner2/name2
+
+mqtt:
+  url: 'mqtts://broker.example.com:8883'
+  topic: 'artp'
