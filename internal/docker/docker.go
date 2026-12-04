@@ -23,7 +23,7 @@ func Load(tar []byte) error {
 	}
 	defer c.Close()
 
-	res, err := c.ImageLoad(context.Background(), bytes.NewReader(tar), true)
+	res, err := c.ImageLoad(context.Background(), bytes.NewReader(tar), client.ImageLoadWithQuiet(true))
 	if err != nil {
 		return err
 	}

@@ -67,7 +67,6 @@ func main() {
 	opts.SetCleanSession(true)
 	opts.SetAutoReconnect(true)
 	opts.SetKeepAlive(60 * time.Second)
-	opts.SetProtocolVersion(5)
 	opts.OnConnect = func(c mqtt.Client) {
 		log.Info("connected", "broker", conf.Mqtt.Url)
 		if t := c.Subscribe(conf.Mqtt.Topic, 1, h.onMessage); t.Wait() && t.Error() != nil {
