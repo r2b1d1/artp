@@ -70,6 +70,28 @@ GITHUB_TOKEN=... artpd
 `GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
 fine-grained token with read-only access to the repositories in your list.
 
+### Securing the broker connection
+
+- **Encryption.** Use `mqtts://host:8883` (or `ssl://`, `tls://`, `wss://`). The
+  broker's certificate and host name are verified against the system roots, and
+  TLS 1.2 or newer is required. A plain `tcp://`, `mqtt://` or `ws://` URL works
+  but is logged as a warning.
+- **Private CA.** Add `tls.caFile` to trust a CA that isn't in the system roots.
+  It is added to the system roots, not substituted for them. `tls.serverName`
+  verifies the certificate against another name than the one in the URL.
+- **Username and password.** Set `mqtt.username`, and give the password through
+  `mqtt.passwordFile` (works with Docker secrets) or the `ARTP_MQTT_PASSWORD`
+  variable. The password is never read from the config file, and credentials are
+  refused over an unencrypted connection unless the broker is on this machine.
+- **Mutual TLS.** Set `tls.certFile` and `tls.keyFile` to present a client
+  certificate, for brokers that require one.
+- **Strictness.** Unknown keys in the config are errors, so a misspelled
+  security option can't be ignored silently. `tls.insecureSkipVerify` exists for
+  testing only and logs a warning at every start.
+
+Authorization is the broker's job: restrict who may publish to the topic with
+the broker's access control lists, since publishing is what triggers a download.
+
 ### Docker
 
 ```
@@ -81,6 +103,10 @@ docker run -d --name artpd \
   -e GITHUB_TOKEN \
   artpd
 ```
+
+For a broker that needs a password or certificates, mount them read-only (for
+example `-v "$PWD/mqtt_password:/run/secrets/mqtt_password:ro"`) and point
+`passwordFile`, `caFile`, `certFile` and `keyFile` at the mounted paths.
 
 The image has a health check: it is healthy while the daemon is connected to
 the broker and subscribed, and unhealthy while the connection is down. Outside

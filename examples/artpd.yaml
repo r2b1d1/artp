@@ -15,5 +15,23 @@ repos:
   - owner2/name2
 
 mqtt:
+  # mqtts://, ssl://, tls:// and wss:// are encrypted; tcp://, mqtt:// and ws://
+  # are not. Use an encrypted URL unless the broker is on this machine.
   url: 'mqtts://broker.example.com:8883'
   topic: 'artp'
+
+  # Optional username/password. The password is never read from this file: put
+  # it in a file (e.g. a Docker secret) or in the ARTP_MQTT_PASSWORD variable.
+  # Credentials are refused over an unencrypted connection to a remote broker.
+  # username: 'artp'
+  # passwordFile: '/run/secrets/mqtt_password'
+
+  # Optional TLS settings, only for encrypted URLs. The broker certificate and
+  # host name are always verified against the system roots plus caFile.
+  # tls:
+  #   caFile: '/etc/artp/ca.pem'          # private CA that signed the broker certificate
+  #   certFile: '/etc/artp/client.pem'    # client certificate for mutual TLS
+  #   keyFile: '/etc/artp/client.key'
+  #   serverName: 'broker.internal'       # verify the certificate against this name instead of the URL host
+  #   minVersion: '1.3'                   # default is 1.2
+  #   insecureSkipVerify: false           # never turn this on outside of testing

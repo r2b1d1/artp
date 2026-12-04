@@ -2,6 +2,7 @@
 package config
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 
@@ -17,11 +18,6 @@ type Logging struct {
 	Compress   bool   `yaml:"compress"`
 }
 
-type Mqtt struct {
-	Url   string `yaml:"url"`
-	Topic string `yaml:"topic"`
-}
-
 type Config struct {
 	Logging Logging  `yaml:"logging"`
 	Repos   []string `yaml:"repos"`
@@ -35,13 +31,17 @@ func Load(filename string) (*Config, error) {
 		return nil, err
 	}
 
+	// unknown keys are errors, so a typo in a security setting can't be
+	// silently ignored
 	c := &Config{Logging: Logging{Level: 3}}
-	if err := yaml.Unmarshal(buf, c); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(buf))
+	dec.KnownFields(true)
+	if err := dec.Decode(c); err != nil {
 		return nil, fmt.Errorf("in file %q: %w", filename, err)
 	}
 
-	if c.Mqtt.Url == "" || c.Mqtt.Topic == "" {
-		return nil, fmt.Errorf("in file %q: mqtt.url and mqtt.topic are required", filename)
+	if err := c.Mqtt.Validate(); err != nil {
+		return nil, fmt.Errorf("in file %q: %w", filename, err)
 	}
 	if len(c.Repos) == 0 {
 		return nil, fmt.Errorf("in file %q: repos must list at least one owner/name", filename)

@@ -73,6 +73,33 @@ func main() {
 
 	opts := mqtt.NewClientOptions()
 	opts.AddBroker(conf.Mqtt.Url)
+
+	if conf.Mqtt.UsesTLS() {
+		tlsCfg, err := buildTLS(conf.Mqtt.TLS)
+		if err != nil {
+			log.Error("invalid TLS settings", "error", err)
+			os.Exit(1)
+		}
+		opts.SetTLSConfig(tlsCfg)
+		if conf.Mqtt.TLS.InsecureSkipVerify {
+			log.Warn("mqtt.tls.insecureSkipVerify is on: the broker's identity is NOT verified")
+		}
+	} else {
+		log.Warn("the broker connection is not encrypted", "url", conf.Mqtt.Url)
+	}
+
+	if conf.Mqtt.Username != "" {
+		password, err := brokerPassword(conf.Mqtt)
+		if err != nil {
+			log.Error("cannot read the MQTT password", "error", err)
+			os.Exit(1)
+		}
+		if password == "" {
+			log.Warn("mqtt.username is set but no password was given", "passwordFile", conf.Mqtt.PasswordFile, "env", passwordEnv)
+		}
+		opts.SetUsername(conf.Mqtt.Username)
+		opts.SetPassword(password)
+	}
 	opts.SetClientID("artp_" + clientID)
 	opts.SetCleanSession(true)
 	opts.SetAutoReconnect(true)
