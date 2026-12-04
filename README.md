@@ -82,6 +82,10 @@ docker run -d --name artpd \
   artpd
 ```
 
+The image has a health check: it is healthy while the daemon is connected to
+the broker and subscribed, and unhealthy while the connection is down. Outside
+Docker, `artpd -healthcheck` reports the same through its exit status.
+
 ## Limitations
 
 - Release binaries are built for Linux (amd64 and arm64) only. Other platforms
@@ -91,8 +95,8 @@ docker run -d --name artpd \
 - Assets are held entirely in memory while they are downloaded, saved or loaded,
   so a very large image needs that much free RAM. Downloads can't be resumed
   and checksums aren't verified.
-- `artp` saves into the current directory and overwrites a file with the same
-  name.
+- `artp` saves into the current directory and refuses to overwrite an existing
+  file with the same name; that asset is reported as failed.
 - `artpd` treats every asset of the latest release as a `docker save` tarball,
   so other assets are logged as load errors. It only looks at the latest
   published release (not drafts or pre-releases), handles one message at a time

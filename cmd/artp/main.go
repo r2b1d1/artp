@@ -46,9 +46,27 @@ func saveCmd(assetName string, data []byte) tea.Cmd {
 		if err != nil {
 			return actionDoneMsg{err: err}
 		}
-		err = os.WriteFile(filename, data, 0644)
+		err = writeNewFile(filename, data)
 		return actionDoneMsg{message: fmt.Sprintf("Saved to %s", filename), err: err}
 	}
+}
+
+// writeNewFile saves data to a file that must not exist yet, so an earlier
+// download is never overwritten. A failed write leaves no partial file behind.
+func writeNewFile(filename string, data []byte) error {
+	f, err := os.OpenFile(filename, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
+	if errors.Is(err, os.ErrExist) {
+		return fmt.Errorf("%s already exists, move or delete it first", filename)
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		os.Remove(filename)
+		return err
+	}
+	return f.Close()
 }
 
 func dockerLoadCmd(data []byte) tea.Cmd {

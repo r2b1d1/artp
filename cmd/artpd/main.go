@@ -27,7 +27,17 @@ import (
 func main() {
 	home, _ := os.UserHomeDir()
 	confPath := flag.String("config", filepath.Join(home, ".artp", "conf.yaml"), "path to the YAML configuration file")
+	healthFile := flag.String("health-file", filepath.Join(os.TempDir(), "artpd.healthy"), "marker file that exists while the daemon is connected and subscribed")
+	healthcheck := flag.Bool("healthcheck", false, "exit 0 if a running daemon is healthy, 1 otherwise, then quit")
 	flag.Parse()
+
+	if *healthcheck {
+		if err := checkHealth(*healthFile); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	conf, err := config.Load(*confPath)
 	if err != nil {
@@ -71,11 +81,17 @@ func main() {
 		log.Info("connected", "broker", conf.Mqtt.Url)
 		if t := c.Subscribe(conf.Mqtt.Topic, 1, h.onMessage); t.Wait() && t.Error() != nil {
 			log.Error("subscribe failed", "error", t.Error())
+			setHealth(log, *healthFile, false)
+			return
 		}
+		setHealth(log, *healthFile, true)
 	}
 	opts.OnConnectionLost = func(_ mqtt.Client, err error) {
 		log.Error("connection lost", "error", err)
+		setHealth(log, *healthFile, false)
 	}
+
+	setHealth(log, *healthFile, false) // never report a stale "healthy" from an earlier run
 
 	sig := make(chan os.Signal, 2)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
@@ -87,7 +103,14 @@ func main() {
 	}
 
 	<-sig
+	setHealth(log, *healthFile, false)
 	client.Disconnect(250)
+}
+
+func setHealth(log *slog.Logger, path string, healthy bool) {
+	if err := setHealthy(path, healthy); err != nil {
+		log.Warn("could not update the health marker", "path", path, "error", err)
+	}
 }
 
 func randomID() (string, error) {

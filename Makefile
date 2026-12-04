@@ -6,16 +6,23 @@ PREFIX ?= /usr/local
 BINARIES := $(foreach a,$(APPS),$(foreach c,$(ARCHES),$(DIST)/$(a)-linux-$(c)))
 
 .PHONY: all
-all: test build
+all: lint test build
 
 .PHONY: build
 build: $(BINARIES)
 
-# dist/<app>-linux-<arch>
-$(DIST)/%:
+GOFILES := $(shell find cmd internal -name '*.go') go.mod go.sum
+
+# dist/<app>-linux-<arch>, rebuilt whenever a source file changes
+$(DIST)/%: $(GOFILES)
 	@mkdir -p $(DIST)
 	@app=$(word 1,$(subst -, ,$*)); arch=$(word 3,$(subst -, ,$*)); \
 	CGO_ENABLED=0 GOOS=linux GOARCH=$$arch go build -trimpath -ldflags "-s -w" -o $@ ./cmd/$$app
+
+.PHONY: lint
+lint:
+	@test -z "$$(gofmt -l .)" || { gofmt -l .; echo "gofmt: files need formatting"; exit 1; }
+	@go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
 
 .PHONY: test
 test:
