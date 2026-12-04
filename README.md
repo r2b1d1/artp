@@ -21,9 +21,11 @@ The tool will prompt you for:
    reuse next time (`~/.grs/token.enc`).
 
 It then lists the repository's releases (paginated — arrow keys to move
-between pages), lets you pick one, lets you pick an asset if the release
-has more than one, downloads it, and finally asks whether to just save the
-file or load it into Docker.
+between pages), lets you pick one, lets you tick one or more assets
+(space to tick, `a` for all) if the release has more than one, downloads them
+one after another, and asks once whether to just save the files or load them
+into Docker. A failed download doesn't stop the rest; failures are listed at
+the end.
 
 ## Build
 

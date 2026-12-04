@@ -108,6 +108,15 @@ type model struct {
 	actionCursor int
 	endCursor    int
 
+	// batch download: assets ticked on the asset screen are fetched one after
+	// another; the action chosen for the first one is reused for the rest.
+	selected    map[int]bool
+	queue       []github.Asset
+	queueTotal  int
+	batchAction int // -1 until the user has chosen save/docker for this batch
+	successes   []string
+	failures    []string
+
 	inlineErr string
 	fatalErr  string
 	doneMsg   string
@@ -168,6 +177,8 @@ func initialModel() model {
 		spinner:              s,
 		progress:             p,
 		page:                 1,
+		selected:             map[int]bool{},
+		batchAction:          -1,
 	}
 }
 
@@ -208,24 +219,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case downloadDoneMsg:
 		m.loading = false
 		if msg.err != nil {
-			m.fatalErr = fmt.Sprintf("Download failed: %s", msg.err)
-			m.screen = screenError
-			return m, nil
+			m.failures = append(m.failures, m.resultLine(fmt.Sprintf("download failed: %s", msg.err)))
+			return m, m.nextOrFinish()
 		}
 		m.tarData = msg.data
+		if m.batchAction >= 0 {
+			m.loading = true
+			return m, m.actionCmd(m.batchAction)
+		}
 		m.screen = screenAction
 		return m, nil
 
 	case actionDoneMsg:
 		m.loading = false
+		m.tarData = nil
 		if msg.err != nil {
-			m.fatalErr = msg.err.Error()
-			m.screen = screenError
-			return m, nil
+			m.failures = append(m.failures, m.resultLine(msg.err.Error()))
+		} else {
+			m.successes = append(m.successes, m.resultLine(msg.message))
 		}
-		m.doneMsg = msg.message
-		m.screen = screenDone
-		return m, nil
+		return m, m.nextOrFinish()
 	}
 
 	return m, nil
@@ -436,13 +449,10 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			}
 			m.inlineErr = ""
 			if len(m.release.Assets) == 1 {
-				m.asset = m.release.Assets[0]
-				m.loading = true
-				m.read, m.total = 0, m.asset.Size
-				m.screen = screenDownloading
-				return m, downloadCmd(m.asset, m.token)
+				return m, m.startBatch([]github.Asset{m.release.Assets[0]})
 			}
 			m.assetCursor = 0
+			m.selected = map[int]bool{}
 			m.screen = screenAssets
 		}
 		return m, nil
@@ -457,14 +467,34 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if m.assetCursor < len(m.release.Assets)-1 {
 				m.assetCursor++
 			}
+		case " ", "x":
+			if m.selected[m.assetCursor] {
+				delete(m.selected, m.assetCursor)
+			} else {
+				m.selected[m.assetCursor] = true
+			}
+		case "a":
+			if len(m.selected) == len(m.release.Assets) {
+				m.selected = map[int]bool{}
+			} else {
+				for i := range m.release.Assets {
+					m.selected[i] = true
+				}
+			}
 		case "esc":
 			m.screen = screenReleases
 		case "enter":
-			m.asset = m.release.Assets[m.assetCursor]
-			m.loading = true
-			m.read, m.total = 0, m.asset.Size
-			m.screen = screenDownloading
-			return m, downloadCmd(m.asset, m.token)
+			// nothing ticked: download just the highlighted asset
+			var assets []github.Asset
+			for i, a := range m.release.Assets {
+				if m.selected[i] {
+					assets = append(assets, a)
+				}
+			}
+			if len(assets) == 0 {
+				assets = []github.Asset{m.release.Assets[m.assetCursor]}
+			}
+			return m, m.startBatch(assets)
 		}
 		return m, nil
 
@@ -474,10 +504,8 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.actionCursor = 1 - m.actionCursor
 		case "enter":
 			m.loading = true
-			if m.actionCursor == 0 {
-				return m, saveCmd(m.asset.Name, m.tarData)
-			}
-			return m, dockerLoadCmd(m.tarData)
+			m.batchAction = m.actionCursor
+			return m, m.actionCmd(m.actionCursor)
 		}
 		return m, nil
 
@@ -499,6 +527,57 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 
 	return m, nil
+}
+
+func (m *model) resetBatch() {
+	m.queue, m.queueTotal = nil, 0
+	m.batchAction = -1
+	m.successes, m.failures = nil, nil
+}
+
+// startBatch begins downloading the given assets one after another.
+func (m *model) startBatch(assets []github.Asset) tea.Cmd {
+	m.resetBatch()
+	m.queue = assets
+	m.queueTotal = len(assets)
+	m.inlineErr = ""
+	return m.nextOrFinish()
+}
+
+// nextOrFinish starts the next queued download, or shows the summary once the
+// queue is empty.
+func (m *model) nextOrFinish() tea.Cmd {
+	if len(m.queue) > 0 {
+		m.asset, m.queue = m.queue[0], m.queue[1:]
+		m.loading = true
+		m.read, m.total = 0, m.asset.Size
+		m.screen = screenDownloading
+		return downloadCmd(m.asset, m.token)
+	}
+	m.loading = false
+	if len(m.failures) > 0 {
+		m.fatalErr = strings.Join(append(m.failures, m.successes...), "\n")
+		m.screen = screenError
+	} else {
+		m.doneMsg = strings.Join(m.successes, "\n")
+		m.screen = screenDone
+	}
+	return nil
+}
+
+func (m *model) actionCmd(action int) tea.Cmd {
+	if action == 0 {
+		return saveCmd(m.asset.Name, m.tarData)
+	}
+	return dockerLoadCmd(m.tarData)
+}
+
+// resultLine prefixes a result with the asset name when several were queued.
+func (m *model) resultLine(text string) string {
+	if m.queueTotal > 1 {
+		return fmt.Sprintf("%s: %s", m.asset.Name, text)
+	}
+	return text
 }
 
 // isTextScreen reports whether the current screen has a focused text input,
@@ -526,6 +605,8 @@ func (m *model) resetForNewRepo() {
 	m.read, m.total = 0, 0
 	m.tarData = nil
 	m.loading = false
+	m.selected = map[int]bool{}
+	m.resetBatch()
 	m.inlineErr, m.fatalErr, m.doneMsg = "", "", ""
 
 	m.ownerInput.SetValue(prevOwner)
@@ -712,16 +793,21 @@ func (m model) viewReleases() string {
 }
 
 func (m model) viewAssets() string {
-	body := m.header() + fmt.Sprintf("%s has multiple assets, pick one:\n\n", releaseLabel(m.release))
+	body := m.header() + fmt.Sprintf("%s has multiple assets, tick the ones to download:\n\n", releaseLabel(m.release))
 	for i, a := range m.release.Assets {
-		line := fmt.Sprintf("%s (%s)", a.Name, bytesToSI(a.Size))
+		box := "[ ]"
+		if m.selected[i] {
+			box = "[x]"
+		}
+		line := fmt.Sprintf("%s %s (%s)", box, a.Name, bytesToSI(a.Size))
 		if i == m.assetCursor {
 			body += selectedStyle.Render("› "+line) + "\n"
 		} else {
 			body += normalStyle.Render("  "+line) + "\n"
 		}
 	}
-	body += "\n" + helpStyle.Render("↑/↓ move · enter select · esc back · q quit")
+	body += "\n" + helpStyle.Render(fmt.Sprintf("%d selected", len(m.selected))) + "\n"
+	body += helpStyle.Render("↑/↓ move · space tick · a all · enter download · esc back · q quit")
 	return body
 }
 
@@ -730,8 +816,12 @@ func (m model) viewDownloading() string {
 	if m.total > 0 {
 		percent = float64(m.read) / float64(m.total)
 	}
+	title := fmt.Sprintf("Downloading %s...", m.asset.Name)
+	if m.queueTotal > 1 {
+		title = fmt.Sprintf("Downloading %d/%d: %s...", m.queueTotal-len(m.queue), m.queueTotal, m.asset.Name)
+	}
 	body := m.header() +
-		fmt.Sprintf("Downloading %s...\n\n", m.asset.Name) +
+		title + "\n\n" +
 		m.progress.ViewAs(percent) + "\n\n" +
 		fmt.Sprintf("%s / %s", bytesToSI(m.read), bytesToSI(m.total)) + "\n\n" +
 		helpStyle.Render("ctrl+c quit")
@@ -739,7 +829,11 @@ func (m model) viewDownloading() string {
 }
 
 func (m model) viewAction() string {
-	body := m.header() + fmt.Sprintf("Downloaded %s. What now?\n\n", m.asset.Name)
+	body := m.header() + fmt.Sprintf("Downloaded %s. What now?\n", m.asset.Name)
+	if m.queueTotal > 1 {
+		body += helpStyle.Render(fmt.Sprintf("Your choice applies to all %d selected assets.", m.queueTotal)) + "\n"
+	}
+	body += "\n"
 	options := []string{"Save the file only", "Load it into Docker now"}
 	for i, o := range options {
 		if i == m.actionCursor {

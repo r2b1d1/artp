@@ -164,3 +164,105 @@ func TestQIsTypedOnTextScreens(t *testing.T) {
 		t.Fatalf("expected q to be typed, got %q", m.ownerInput.Value())
 	}
 }
+
+func assetsModel() *model {
+	m := initialModel()
+	m.screen = screenAssets
+	m.release = github.Release{TagName: "v1", Assets: []github.Asset{{Name: "a.tar"}, {Name: "b.tar"}, {Name: "c.tar"}}}
+	return &m
+}
+
+func key(s string) tea.KeyMsg {
+	if s == "enter" {
+		return tea.KeyMsg{Type: tea.KeyEnter}
+	}
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)}
+}
+
+func TestAssetsSpaceTogglesAndAToggleAll(t *testing.T) {
+	m := assetsModel()
+
+	m.Update(key(" "))
+	if !m.selected[0] || len(m.selected) != 1 {
+		t.Fatalf("expected only asset 0 selected, got %v", m.selected)
+	}
+	m.Update(key(" "))
+	if len(m.selected) != 0 {
+		t.Fatal("expected second space to untick")
+	}
+	m.Update(key("a"))
+	if len(m.selected) != 3 {
+		t.Fatalf("expected all selected, got %v", m.selected)
+	}
+	m.Update(key("a"))
+	if len(m.selected) != 0 {
+		t.Fatal("expected a to clear when all were selected")
+	}
+}
+
+func TestAssetsEnterWithoutSelectionDownloadsHighlighted(t *testing.T) {
+	m := assetsModel()
+	m.assetCursor = 1
+
+	_, cmd := m.Update(key("enter"))
+
+	if cmd == nil || m.screen != screenDownloading || m.asset.Name != "b.tar" || m.queueTotal != 1 {
+		t.Fatalf("got screen %v asset %q total %d", m.screen, m.asset.Name, m.queueTotal)
+	}
+}
+
+func TestBatchRunsQueueAndReusesActionChoice(t *testing.T) {
+	m := assetsModel()
+	m.Update(key("a"))
+	m.Update(key("enter"))
+	if m.asset.Name != "a.tar" || len(m.queue) != 2 {
+		t.Fatalf("expected a.tar downloading with 2 queued, got %q/%d", m.asset.Name, len(m.queue))
+	}
+
+	// first download asks what to do
+	m.Update(downloadDoneMsg{data: []byte("x")})
+	if m.screen != screenAction {
+		t.Fatalf("got screen %v, want screenAction", m.screen)
+	}
+	_, cmd := m.Update(key("enter"))
+	if cmd == nil || m.batchAction != 0 {
+		t.Fatal("expected the save choice to be remembered")
+	}
+
+	// finishing it moves on to b.tar without asking again
+	m.Update(actionDoneMsg{message: "Saved to a.tar"})
+	if m.screen != screenDownloading || m.asset.Name != "b.tar" {
+		t.Fatalf("got screen %v asset %q", m.screen, m.asset.Name)
+	}
+	_, cmd = m.Update(downloadDoneMsg{data: []byte("x")})
+	if cmd == nil || m.screen != screenDownloading {
+		t.Fatal("expected the remembered action to run straight away")
+	}
+	m.Update(actionDoneMsg{message: "Saved to b.tar"})
+	m.Update(downloadDoneMsg{data: []byte("x")})
+	m.Update(actionDoneMsg{message: "Saved to c.tar"})
+
+	if m.screen != screenDone || len(m.successes) != 3 || m.doneMsg == "" {
+		t.Fatalf("got screen %v successes %d", m.screen, len(m.successes))
+	}
+}
+
+func TestBatchContinuesAfterFailureAndReportsIt(t *testing.T) {
+	m := assetsModel()
+	m.Update(key(" "))
+	m.assetCursor = 1
+	m.Update(key(" "))
+	m.Update(key("enter"))
+
+	m.Update(downloadDoneMsg{err: errors.New("boom")})
+	if m.screen != screenDownloading || m.asset.Name != "b.tar" {
+		t.Fatalf("expected to continue with b.tar, got %v %q", m.screen, m.asset.Name)
+	}
+	m.Update(downloadDoneMsg{data: []byte("x")})
+	m.Update(key("enter"))
+	m.Update(actionDoneMsg{message: "Saved to b.tar"})
+
+	if m.screen != screenError || len(m.failures) != 1 || len(m.successes) != 1 {
+		t.Fatalf("got screen %v failures %d successes %d", m.screen, len(m.failures), len(m.successes))
+	}
+}
