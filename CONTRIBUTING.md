@@ -1,6 +1,7 @@
 # Contributing
 
-Bug reports and pull requests are welcome.
+Bug reports and pull requests are welcome. Please follow the
+[Code of Conduct](CODE_OF_CONDUCT.md).
 
 - Open an issue first for anything larger than a small fix, so we can agree on
   the approach.

@@ -82,6 +82,23 @@ docker run -d --name artpd \
   artpd
 ```
 
+## Limitations
+
+- Release binaries are built for Linux (amd64 and arm64) only. Other platforms
+  are untested.
+- Only github.com is supported, not GitHub Enterprise Server. Anonymous use is
+  subject to GitHub's low API rate limit; use a token for more.
+- Assets are held entirely in memory while they are downloaded, saved or loaded,
+  so a very large image needs that much free RAM. Downloads can't be resumed
+  and checksums aren't verified.
+- `artp` saves into the current directory and overwrites a file with the same
+  name.
+- `artpd` treats every asset of the latest release as a `docker save` tarball,
+  so other assets are logged as load errors. It only looks at the latest
+  published release (not drafts or pre-releases), handles one message at a time
+  (a long download delays the next message), and doesn't retry failures.
+- `artpd` speaks MQTT 3.1.1, not MQTT 5.
+
 ## Security notes
 
 - **Docker socket.** Whoever can reach the Docker socket controls the host.
