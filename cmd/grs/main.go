@@ -1,13 +1,15 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/r2b1d1/gh-release/docker"
-	"github.com/r2b1d1/gh-release/github"
+	"github.com/r2b1d1/github-release-service/internal/docker"
+	"github.com/r2b1d1/github-release-service/internal/github"
 )
 
 var program *tea.Program
@@ -28,9 +30,23 @@ func downloadCmd(asset github.Asset, token string) tea.Cmd {
 	}
 }
 
-func saveCmd(filename string, data []byte) tea.Cmd {
+// safeFilename keeps only the final path element of an asset name, so a
+// hostile name can't make us write outside the current directory.
+func safeFilename(name string) (string, error) {
+	base := filepath.Base(filepath.Clean("/" + name))
+	if base == "/" || base == "." || base == ".." {
+		return "", errors.New("the asset has no usable file name")
+	}
+	return base, nil
+}
+
+func saveCmd(assetName string, data []byte) tea.Cmd {
 	return func() tea.Msg {
-		err := os.WriteFile(filename, data, 0644)
+		filename, err := safeFilename(assetName)
+		if err != nil {
+			return actionDoneMsg{err: err}
+		}
+		err = os.WriteFile(filename, data, 0644)
 		return actionDoneMsg{message: fmt.Sprintf("Saved to %s", filename), err: err}
 	}
 }

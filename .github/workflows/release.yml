@@ -37,8 +37,9 @@ jobs:
       run: |
         mkdir release
         make
-        mv grs-linux-amd64 release/${NAME}-${VERSION}-linux-amd64
-        mv grs-linux-arm64 release/${NAME}-${VERSION}-linux-arm64
+        for f in dist/*; do
+          mv "$f" "release/$(basename "$f" | sed "s/-linux-/-${VERSION}-linux-/")"
+        done
 
     - name: Generate Changelog All
       if: env.TOTAL_TAGS == '1'
@@ -56,4 +57,4 @@ jobs:
       uses: softprops/action-gh-release@v2
       with:
         body_path: release/changelog
-        files: release/${{ env.NAME }}-${{ env.VERSION }}-linux-*
+        files: release/*-linux-*

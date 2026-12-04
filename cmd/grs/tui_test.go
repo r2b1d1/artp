@@ -6,7 +6,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
-	"github.com/r2b1d1/gh-release/github"
+	"github.com/r2b1d1/github-release-service/internal/github"
 )
 
 func TestHandleReleasesMsgOffersSaveAfterFreshToken(t *testing.T) {
@@ -264,5 +264,45 @@ func TestBatchContinuesAfterFailureAndReportsIt(t *testing.T) {
 
 	if m.screen != screenError || len(m.failures) != 1 || len(m.successes) != 1 {
 		t.Fatalf("got screen %v failures %d successes %d", m.screen, len(m.failures), len(m.successes))
+	}
+}
+
+func TestSafeFilename(t *testing.T) {
+	cases := map[string]string{
+		"app.tar":          "app.tar",
+		"../../etc/passwd": "passwd",
+		"/abs/x.tar":       "x.tar",
+		"a/b/c.tar":        "c.tar",
+	}
+	for in, want := range cases {
+		got, err := safeFilename(in)
+		if err != nil || got != want {
+			t.Errorf("safeFilename(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, bad := range []string{"", ".", "..", "/"} {
+		if _, err := safeFilename(bad); err == nil {
+			t.Errorf("safeFilename(%q) should fail", bad)
+		}
+	}
+}
+
+func TestOwnerAndRepoInputsAreValidated(t *testing.T) {
+	m := initialModel()
+	m.ownerInput.SetValue("../evil")
+	m.Update(key("enter"))
+	if m.screen != screenOwner || m.inlineErr == "" {
+		t.Fatalf("invalid owner accepted: screen %v", m.screen)
+	}
+
+	m.ownerInput.SetValue("octocat")
+	m.Update(key("enter"))
+	if m.screen != screenRepo || m.inlineErr != "" {
+		t.Fatalf("valid owner rejected: screen %v err %q", m.screen, m.inlineErr)
+	}
+	m.repoInput.SetValue("a/b")
+	_, cmd := m.Update(key("enter"))
+	if cmd != nil || m.loading || m.inlineErr == "" {
+		t.Fatal("invalid repo name should be rejected without a request")
 	}
 }

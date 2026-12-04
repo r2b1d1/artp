@@ -10,7 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
-	"github.com/r2b1d1/gh-release/github"
+	"github.com/r2b1d1/github-release-service/internal/github"
 )
 
 const releasesPerPage = 10
@@ -318,6 +318,11 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(m.ownerInput.Value()) == "" {
 				return m, nil
 			}
+			if !github.ValidName(strings.TrimSpace(m.ownerInput.Value())) {
+				m.inlineErr = "That isn't a valid owner name (letters, digits, . _ - only)."
+				return m, nil
+			}
+			m.inlineErr = ""
 			m.owner = strings.TrimSpace(m.ownerInput.Value())
 			m.screen = screenRepo
 			m.repoInput.Focus()
@@ -334,6 +339,11 @@ func (m *model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			if strings.TrimSpace(m.repoInput.Value()) == "" {
 				return m, nil
 			}
+			if !github.ValidName(strings.TrimSpace(m.repoInput.Value())) {
+				m.inlineErr = "That isn't a valid repository name (letters, digits, . _ - only)."
+				return m, nil
+			}
+			m.inlineErr = ""
 			m.name = strings.TrimSpace(m.repoInput.Value())
 			m.loading = true
 			return m, fetchReleasesCmd(m.owner, m.name, m.token, 1)
@@ -691,7 +701,15 @@ func (m model) viewOwner() string {
 	return m.header() +
 		"Enter the repository owner (user or organization):\n\n" +
 		m.ownerInput.View() + "\n\n" +
+		m.inlineErrView() +
 		helpStyle.Render("enter continue · esc/ctrl+c quit")
+}
+
+func (m model) inlineErrView() string {
+	if m.inlineErr == "" {
+		return ""
+	}
+	return errorStyle.Render(m.inlineErr) + "\n\n"
 }
 
 func (m model) viewRepo() string {
@@ -699,6 +717,7 @@ func (m model) viewRepo() string {
 		fmt.Sprintf("Owner: %s\n\n", m.owner) +
 		"Enter the repository name:\n\n" +
 		m.repoInput.View() + "\n\n"
+	body += m.inlineErrView()
 	if m.loading {
 		body += m.spinner.View() + " Checking repository access...\n\n"
 	}
