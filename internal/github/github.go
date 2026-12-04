@@ -13,9 +13,10 @@ import (
 	"time"
 )
 
-const (
-	apiBase = "https://api.github.com"
+// apiBase is a variable so tests can point the client at a local server.
+var apiBase = "https://api.github.com"
 
+const (
 	// maxAPIBody bounds a JSON response, so a misbehaving server can't make
 	// us buffer without limit.
 	maxAPIBody = 16 << 20

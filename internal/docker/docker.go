@@ -34,7 +34,12 @@ func Load(tar []byte) error {
 		return err
 	}
 
-	// the engine streams one JSON message per line; any of them may carry an error
+	return checkLoadResponse(body)
+}
+
+// checkLoadResponse returns the first error reported in the engine's response.
+// The engine streams one JSON message per line; any of them may carry an error.
+func checkLoadResponse(body []byte) error {
 	for _, line := range bytes.Split(body, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
