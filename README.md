@@ -110,4 +110,6 @@ Layout: `cmd/artp` (terminal app), `cmd/artpd` (daemon),
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). The licenses of the third-party modules built into
+the binaries are in [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES), which is also
+attached to every release. `make licenses` regenerates it.

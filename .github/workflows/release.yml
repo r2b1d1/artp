@@ -38,6 +38,7 @@ jobs:
           for f in dist/*; do
             mv "$f" "release/$(basename "$f" | sed "s/-linux-/-${VERSION}-linux-/")"
           done
+          scripts/third-party-licenses.sh > release/THIRD_PARTY_LICENSES
           (cd release && sha256sum * > SHA256SUMS)
 
       - name: Changelog

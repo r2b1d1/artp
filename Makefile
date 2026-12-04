@@ -28,6 +28,10 @@ install:
 		CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o $(DESTDIR)$(PREFIX)/bin/$$app ./cmd/$$app || exit 1; \
 	done
 
+.PHONY: licenses
+licenses:
+	@scripts/third-party-licenses.sh > THIRD_PARTY_LICENSES
+
 .PHONY: clean
 clean:
 	@rm -rf $(DIST)
