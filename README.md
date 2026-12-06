@@ -60,8 +60,11 @@ The daemon subscribes to an MQTT topic. Each message is JSON:
 ```
 
 If `owner/name` is in the `repos` allow list, the daemon fetches that
-repository's latest release and loads every asset into Docker (so assets are
-expected to be `docker save` tarballs). Anything else is logged and ignored.
+repository's latest release and loads its assets into Docker (so assets are
+expected to be `docker save` tarballs, plain or gzip-compressed). Images built
+for another CPU architecture than the machine are skipped. Anything else is
+logged and ignored. You can narrow which release and assets are used, see
+[Choosing releases, assets and architectures](#choosing-releases-assets-and-architectures).
 
 Copy [`examples/artpd.yaml`](examples/artpd.yaml) to
 `~/.artp/conf.yaml` (or pass `-config path`), edit it, then run:
@@ -72,6 +75,53 @@ GITHUB_TOKEN=... artpd
 
 `GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
 fine-grained token with read-only access to the repositories in your list.
+
+### Choosing releases, assets and architectures
+
+A `repos` entry is either a plain `owner/name` (the latest release, every asset)
+or a map with filters. The filters live in this file, not in the MQTT message,
+so whoever can publish to the topic can't widen what gets loaded.
+
+```yaml
+repos:
+  - owner/simple
+  - name: owner/monorepo
+    tag: 'service-a-v*'
+    assets: ['service-a-{arch}.tar']
+    prereleases: false
+    platform: host
+```
+
+| Option | Meaning |
+|---|---|
+| `name` | `owner/name`. Required in the map form. |
+| `tag` | Only releases whose tag matches this pattern are used. Needed when one repository publishes several things (a monorepo) and GitHub's "latest" may be the wrong one: `artpd` then picks the newest matching release among the 100 most recent. |
+| `assets` | Only assets whose file name matches one of these patterns are downloaded. If none match, nothing is loaded and a warning is logged. |
+| `prereleases` | `true` also considers prereleases. Drafts are never used. Default `false`. |
+| `platform` | Which images to load: `host` (default) loads only images built for this machine, `any` loads whatever the asset holds, or give one such as `linux/arm64`. |
+
+Patterns are simple globs matched against the whole name: `*` matches any
+characters (also `/`), `?` matches one, and `{arch}` matches this machine's
+architecture under its usual names: `amd64`, `x86_64` or `x64` on Intel/AMD, and
+`arm64` or `aarch64` on ARM. Any other use of braces is an error. A misspelled
+option or a bad pattern stops `artpd` at startup.
+
+**Several architectures.** If a release has one tarball per architecture, such
+as `app-amd64.tar` and `app-arm64.tar`, list `assets: ['app-{arch}.tar']` so the
+other one isn't even downloaded. Without a name pattern `artpd` still reads the
+architecture recorded inside each tarball and skips images for another one, with
+a log line, so two tarballs carrying the same image tag can no longer overwrite
+each other. For a single tarball holding several platforms, the engine is asked
+to unpack only this machine's; the other platforms stay in the image index, as
+with `docker load --platform`.
+
+**Changed behaviour.** `platform: host` is the default for every entry, plain
+ones included. If you relied on loading images for another architecture, set
+`platform: any`. The machine's architecture is the one `artpd` was built for,
+so when `artpd` talks to a Docker engine on another architecture, give the
+platform explicitly. An asset that is not a readable tarball (for example a
+`.zst` archive, or a checksum file) is skipped with an error that names the
+fix; `platform: any` hands it to Docker unchecked.
 
 ### Securing the broker connection
 
@@ -268,10 +318,11 @@ Docker, `artpd -healthcheck` reports the same through its exit status.
   and checksums aren't verified.
 - `artp` saves into the current directory and refuses to overwrite an existing
   file with the same name; that asset is reported as failed.
-- `artpd` treats every asset of the latest release as a `docker save` tarball,
-  so other assets are logged as load errors. It only looks at the latest
-  published release (not drafts or pre-releases), handles one message at a time
-  (a long download delays the next message), and doesn't retry failures.
+- `artpd` treats the selected assets as `docker save` tarballs, so other assets
+  are logged as errors unless an `assets` filter leaves them out. Without a `tag`
+  filter it only looks at GitHub's latest published release; with one it searches
+  the 100 most recent releases. It handles one message at a time (a long
+  download delays the next message) and doesn't retry failures.
 - `artpd` speaks MQTT 3.1.1, not MQTT 5.
 
 ## Security notes

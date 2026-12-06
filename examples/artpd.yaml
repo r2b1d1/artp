@@ -10,9 +10,14 @@ logging:
   compress: true      # gzip rotated files
 
 # Only these repositories can trigger a download. Matching ignores case.
+# An entry is "owner/name" (latest release, every asset) or a map with filters:
 repos:
   - owner1/name1
-  - owner2/name2
+  - name: owner2/name2
+    tag: 'service-a-v*'             # only releases whose tag matches (* = anything)
+    assets: ['service-a-{arch}.tar']  # only these assets; {arch} = this machine's architecture
+    # prereleases: false            # true also considers prereleases (never drafts)
+    # platform: host                # host (default), any, or e.g. linux/arm64
 
 mqtt:
   # mqtts://, ssl://, tls:// and wss:// are encrypted; tcp://, mqtt:// and ws://

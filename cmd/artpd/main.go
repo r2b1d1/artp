@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -47,13 +48,20 @@ func main() {
 
 	log := newLogger(conf.Logging)
 
-	allowed := map[string]bool{}
+	host := docker.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
+	allowed := map[string]*policy{}
 	for _, repo := range conf.Repos {
-		if _, _, err := github.ParseRepo(repo); err != nil {
+		if _, _, err := github.ParseRepo(repo.Name); err != nil {
 			log.Error("bad entry in repos", "error", err)
 			os.Exit(1)
 		}
-		allowed[strings.ToLower(repo)] = true
+		pol, err := newPolicy(repo, host)
+		if err != nil {
+			log.Error("bad filter in repos", "repo", repo.Name, "error", err)
+			os.Exit(1)
+		}
+		allowed[strings.ToLower(repo.Name)] = pol
+		log.Info("watching", "repo", repo.Name, "platform", pol.String())
 	}
 
 	h := &handler{
@@ -61,8 +69,10 @@ func main() {
 		allowed:  allowed,
 		token:    os.Getenv("GITHUB_TOKEN"),
 		latest:   github.LatestRelease,
+		list:     github.ListReleasesPage,
 		download: github.Download,
-		load:     docker.Load,
+		inspect:  docker.Platforms,
+		load:     docker.LoadFor,
 	}
 
 	clientID, err := randomID()

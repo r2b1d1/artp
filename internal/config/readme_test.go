@@ -24,3 +24,36 @@ func TestReadmeMqttExamplesLoad(t *testing.T) {
 		}
 	}
 }
+
+// The repos examples are copied too, and must load and say what they claim.
+func TestReadmeReposExamplesLoad(t *testing.T) {
+	readme, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	blocks := regexp.MustCompile("(?s)```yaml\n(repos:.*?)```").FindAllSubmatch(readme, -1)
+	if len(blocks) == 0 {
+		t.Fatal("found no repos examples in the README")
+	}
+	for i, b := range blocks {
+		c, err := Load(write(t, string(b[1])+"mqtt:\n  url: tcp://x:1883\n  topic: t\n"))
+		if err != nil {
+			t.Errorf("README repos example %d does not load: %v\n%s", i+1, err, b[1])
+			continue
+		}
+		if len(c.Repos) == 0 {
+			t.Errorf("README repos example %d is empty", i+1)
+		}
+	}
+}
+
+func TestExampleConfigLoads(t *testing.T) {
+	c, err := Load("../../examples/artpd.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Repos) != 2 || c.Repos[1].Tag == "" || len(c.Repos[1].Assets) != 1 {
+		t.Fatalf("got %+v", c.Repos)
+	}
+}

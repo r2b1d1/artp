@@ -9,6 +9,7 @@ import (
 	"io"
 
 	"github.com/docker/docker/client"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
 type jsonMessage struct {
@@ -17,13 +18,24 @@ type jsonMessage struct {
 
 // Load runs the equivalent of `docker load` on an image tarball.
 func Load(tar []byte) error {
+	return LoadFor(tar, nil)
+}
+
+// LoadFor is Load, but when only is set and the tarball holds several
+// platforms, the engine imports just that one.
+func LoadFor(tar []byte, only *Platform) error {
 	c, err := client.NewClientWithOpts(client.FromEnv, client.WithAPIVersionNegotiation())
 	if err != nil {
 		return err
 	}
 	defer c.Close()
 
-	res, err := c.ImageLoad(context.Background(), bytes.NewReader(tar), client.ImageLoadWithQuiet(true))
+	opts := []client.ImageLoadOption{client.ImageLoadWithQuiet(true)}
+	if only != nil {
+		opts = append(opts, client.ImageLoadWithPlatforms(ocispec.Platform{OS: only.OS, Architecture: only.Arch}))
+	}
+
+	res, err := c.ImageLoad(context.Background(), bytes.NewReader(tar), opts...)
 	if err != nil {
 		return err
 	}

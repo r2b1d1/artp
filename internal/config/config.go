@@ -19,9 +19,9 @@ type Logging struct {
 }
 
 type Config struct {
-	Logging Logging  `yaml:"logging"`
-	Repos   []string `yaml:"repos"`
-	Mqtt    Mqtt     `yaml:"mqtt"`
+	Logging Logging `yaml:"logging"`
+	Repos   []Repo  `yaml:"repos"`
+	Mqtt    Mqtt    `yaml:"mqtt"`
 }
 
 // Load reads and validates the configuration file at filename.
@@ -45,6 +45,9 @@ func Load(filename string) (*Config, error) {
 	}
 	if len(c.Repos) == 0 {
 		return nil, fmt.Errorf("in file %q: repos must list at least one owner/name", filename)
+	}
+	if err := validateRepos(c.Repos); err != nil {
+		return nil, fmt.Errorf("in file %q: %w", filename, err)
 	}
 
 	return c, nil

@@ -45,6 +45,8 @@ type Release struct {
 	TagName     string  `json:"tag_name"`
 	CreatedAt   string  `json:"created_at"`
 	PublishedAt string  `json:"published_at"`
+	Draft       bool    `json:"draft"`
+	Prerelease  bool    `json:"prerelease"`
 	Assets      []Asset `json:"assets"`
 }
 
