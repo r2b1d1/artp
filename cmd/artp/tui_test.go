@@ -12,7 +12,7 @@ import (
 func TestHandleReleasesMsgOffersSaveAfterFreshToken(t *testing.T) {
 	m := initialModel()
 	m.screen = screenToken
-	m.token = "ghp_example"
+	m.token = "test-token"
 
 	newModel, _ := m.handleReleasesMsg(releasesMsg{releases: []github.Release{{Name: "v1"}}, page: 1})
 	mm := newModel.(*model)
@@ -81,7 +81,7 @@ func TestResetForNewRepoKeepsToken(t *testing.T) {
 	m := initialModel()
 	m.screen = screenDone
 	m.owner, m.name = "octocat", "Hello-World"
-	m.token = "ghp_example"
+	m.token = "test-token"
 	m.tokenConfirmed = true
 	m.releases = []github.Release{{Name: "v1"}}
 	m.tarData = []byte("data")
@@ -91,7 +91,7 @@ func TestResetForNewRepoKeepsToken(t *testing.T) {
 	if m.screen != screenOwner {
 		t.Fatalf("got screen %v, want screenOwner", m.screen)
 	}
-	if m.token != "ghp_example" || !m.tokenConfirmed {
+	if m.token != "test-token" || !m.tokenConfirmed {
 		t.Fatal("expected the session token to be kept")
 	}
 	if m.releases != nil || m.tarData != nil {
@@ -105,7 +105,7 @@ func TestResetForNewRepoKeepsToken(t *testing.T) {
 func TestHandleReleasesMsgSessionTokenSuccessSkipsSaveChoice(t *testing.T) {
 	m := initialModel()
 	m.screen = screenRepo
-	m.token = "ghp_example"
+	m.token = "test-token"
 	m.tokenConfirmed = true
 
 	newModel, _ := m.handleReleasesMsg(releasesMsg{releases: []github.Release{{Name: "v1"}}, page: 1})
@@ -119,7 +119,7 @@ func TestHandleReleasesMsgSessionTokenSuccessSkipsSaveChoice(t *testing.T) {
 func TestHandleReleasesMsgSessionTokenFailureAsksForNewToken(t *testing.T) {
 	m := initialModel()
 	m.screen = screenRepo
-	m.token = "ghp_example"
+	m.token = "test-token"
 	m.tokenConfirmed = true
 
 	newModel, _ := m.handleReleasesMsg(releasesMsg{err: errors.New("404 not found")})

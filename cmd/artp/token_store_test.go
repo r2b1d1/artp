@@ -12,7 +12,7 @@ func TestSaveLoadTokenRoundTrip(t *testing.T) {
 		t.Fatal("expected no token file in fresh temp home")
 	}
 
-	if err := saveToken("ghp_example123", "correct-password"); err != nil {
+	if err := saveToken("test-token-123", "correct-password"); err != nil {
 		t.Fatalf("saveToken: %v", err)
 	}
 
@@ -24,8 +24,8 @@ func TestSaveLoadTokenRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("loadToken with correct password: %v", err)
 	}
-	if got != "ghp_example123" {
-		t.Fatalf("got %q, want %q", got, "ghp_example123")
+	if got != "test-token-123" {
+		t.Fatalf("got %q, want %q", got, "test-token-123")
 	}
 
 	if _, err := loadToken("wrong-password"); err == nil {
