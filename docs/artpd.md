@@ -23,15 +23,4 @@ GITHUB_TOKEN=... artpd
 `GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
 fine-grained token with read-only access to the repositories in your list.
 
-## Let an agent set it up
-
-The repository has an agent skill, [artp-deploy](https://github.com/r2b1d1/artp/blob/main/skills/artp-deploy/SKILL.md),
-that writes the config and compose file, adds the notify workflow and checks the result. It is a plain `SKILL.md`
-folder; copy `skills/artp-deploy` to where your agent looks for skills:
-
-| Agent | Copy to | Then |
-|---|---|---|
-| Claude Code | `~/.claude/skills/` | run `/artp-deploy` |
-| OpenAI Codex | `~/.agents/skills/` | ask for the `artp-deploy` skill |
-
-Any other agent can be told to read `SKILL.md` and follow it.
+An AI agent can set all of this up with you: see [Set it up with an AI agent](agent.md).

@@ -19,4 +19,4 @@ repositories, and are single static Linux binaries.
 - [Install](install.md) the two programs.
 - [Use `artp`](artp.md) to pick assets in a terminal.
 - [Run `artpd`](artpd.md) to load releases into Docker when an MQTT message arrives.
-- [Let an AI agent set it up](artpd.md#let-an-agent-set-it-up) with the deployment skill.
+- [Let an AI agent set it up](agent.md) with the deployment skill.

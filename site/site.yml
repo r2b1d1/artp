@@ -7,6 +7,7 @@ pages:
   - section: Getting started
     pages:
       - docs/install.md
+      - docs/agent.md
       - docs/artp.md
   - section: artpd
     pages:
