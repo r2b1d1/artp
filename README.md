@@ -9,10 +9,33 @@ through a browser. Two small programs share the same code:
 | **`artpd`** | Daemon. Listens on an MQTT topic and, when a message names an allowed repository, loads the assets of its latest release into Docker. |
 
 A workflow can notify `artpd` itself with the
-[publish action](#triggering-from-github-actions).
+[publish action](#triggering-from-github-actions). An AI agent can set
+the whole chain up for you with the [deployment skill](#set-it-up-with-an-ai-agent).
 
 Both talk to the GitHub releases API, work with public and private
 repositories, and are single static Linux binaries.
+
+## Set it up with an AI agent
+
+Deploying with `artpd` touches a config file, a broker, the Docker socket and a
+workflow in another repository. The repository ships an agent skill,
+[artp-deploy](skills/artp-deploy/SKILL.md), that does it with you:
+
+- checks that your latest release holds images `artpd` can load
+- writes `conf.yaml`, a compose file and `.env`, with narrow filters
+- adds the workflow that notifies `artpd` when you publish a release
+- starts the daemon, checks its health and explains errors in its log
+
+It asks before starting containers, pushing or publishing, and keeps secrets
+out of git. It is a plain `SKILL.md` folder: copy `skills/artp-deploy` to where
+your agent looks for skills.
+
+| Agent | Copy to | Then |
+|---|---|---|
+| Claude Code | `~/.claude/skills/` | run `/artp-deploy` |
+| OpenAI Codex | `~/.agents/skills/` | ask for the `artp-deploy` skill |
+
+Any other agent can be told to read `SKILL.md` and follow it.
 
 ## Install
 
@@ -75,19 +98,6 @@ GITHUB_TOKEN=... artpd
 
 `GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
 fine-grained token with read-only access to the repositories in your list.
-
-### Let an agent set it up
-
-The repository has an agent skill, [artp-deploy](https://github.com/r2b1d1/artp/blob/main/skills/artp-deploy/SKILL.md),
-that writes the config and compose file, adds the notify workflow and checks the result. It is a plain `SKILL.md`
-folder; copy `skills/artp-deploy` to where your agent looks for skills:
-
-| Agent | Copy to | Then |
-|---|---|---|
-| Claude Code | `~/.claude/skills/` | run `/artp-deploy` |
-| OpenAI Codex | `~/.agents/skills/` | ask for the `artp-deploy` skill |
-
-Any other agent can be told to read `SKILL.md` and follow it.
 
 ### Choosing releases, assets and architectures
 
