@@ -76,6 +76,12 @@ GITHUB_TOKEN=... artpd
 `GITHUB_TOKEN` is optional and only needed for private repositories. Prefer a
 fine-grained token with read-only access to the repositories in your list.
 
+### Let an agent set it up
+
+The repository has an agent skill, [artp-deploy](https://github.com/r2b1d1/artp/blob/main/skills/artp-deploy/SKILL.md),
+that writes the config and compose file, adds the notify workflow and checks the result. For Claude Code, copy the
+`skills/artp-deploy` folder to `~/.claude/skills/`, then run `/artp-deploy`.
+
 ### Choosing releases, assets and architectures
 
 A `repos` entry is either a plain `owner/name` (the latest release, every asset)
