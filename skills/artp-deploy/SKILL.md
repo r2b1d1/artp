@@ -24,7 +24,7 @@ Documentation: <https://github.com/r2b1d1/artp/tree/main/docs>.
 
 - Which repository makes the releases, and is it private?
 - The broker: address, port, topic, TLS (public CA, private CA, client certificate) and login.
-- Which machine runs `artpd`, and its architecture (`uname -m`).
+- Which machine runs `artpd`, its architecture (`uname -m`) and its free memory (`free -h`).
 
 ## 2. Check the release first
 
@@ -39,6 +39,10 @@ help the user add them to their release workflow, or nothing will ever load:
 ```bash
 docker save myapp:1.0.0 | gzip > myapp-1.0.0-amd64.tar.gz
 ```
+
+`artpd` holds each asset entirely in memory while it downloads and loads it: allow at least twice the size of the
+largest asset (a 194 MB one took about 400 MB). If the machine has less to spare, say so before going on; releasing
+smaller images, one per tarball, helps.
 
 ## 3. Write the files
 
@@ -160,5 +164,6 @@ With the user's agreement, publish `{"repo":"OWNER/NAME"}` to the topic (or run 
 | `no release matches` / `no asset matches` | Loosen or correct `tag` or `assets`. |
 | `skipping image for another platform` | Release an image for this architecture. |
 | `cannot read the image to check its platform` | The asset is not an image tarball: exclude it with `assets`. |
+| The container restarts during a download, with no error in the log | Likely out of memory: look for an OOM kill in `journalctl -k` or `docker events --since 1h --filter event=oom`. |
 | `loading into docker failed` with `permission denied` | `DOCKER_GID` does not match the socket's group. |
 | `failed to get release info` with 404 | Private repository without a valid `GITHUB_TOKEN`, or no release yet. |
