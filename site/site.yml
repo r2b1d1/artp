@@ -1,0 +1,24 @@
+# The site map of the documentation site, built with verso (verso --build).
+title: artp
+out: site/public
+theme: book
+pages:
+  - docs/index.md
+  - section: Getting started
+    pages:
+      - docs/install.md
+      - docs/artp.md
+  - section: artpd
+    pages:
+      - docs/artpd.md
+      - docs/filtering.md
+      - docs/mqtt.md
+      - docs/github-actions.md
+      - docs/docker.md
+  - section: Reference
+    pages:
+      - docs/security.md
+      - docs/development.md
+      - CONTRIBUTING.md
+      - SECURITY.md
+      - CODE_OF_CONDUCT.md

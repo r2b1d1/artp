@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Please report security problems privately, using GitHub's
-[private vulnerability reporting](../../security/advisories/new) for this
+[private vulnerability reporting](https://github.com/r2b1d1/artp/security/advisories/new) for this
 repository, and not in a public issue. Include what you found, how to reproduce
 it, and the version. You can expect a first reply within a few days.
 
