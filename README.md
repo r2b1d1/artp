@@ -25,6 +25,7 @@ workflow in another repository. The repository ships an agent skill,
 - writes `conf.yaml`, a compose file and `.env`, with narrow filters
 - adds the workflow that notifies `artpd` when you publish a release
 - starts the daemon, checks its health and explains errors in its log
+- publishes a test message and removes the trial again, with a throwaway broker if you have none yet
 
 It asks before starting containers, pushing or publishing, and keeps secrets
 out of git. It is a plain `SKILL.md` folder: copy `skills/artp-deploy` to where
