@@ -64,8 +64,8 @@ repository releases several things. Unknown keys stop `artpd` at startup. For a 
 ```yaml
 services:
   artpd:
-    build: https://github.com/r2b1d1/artp.git#v0.3.1
-    image: artpd:0.3.1
+    build: https://github.com/r2b1d1/artp.git#v0.4.0
+    image: artpd:0.4.0
     restart: unless-stopped
     group_add:
       - "${DOCKER_GID:?set DOCKER_GID in .env}"
