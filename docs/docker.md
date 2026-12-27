@@ -1,7 +1,7 @@
 # Docker
 
 ```
-docker build -t artpd .
+docker build --build-arg VERSION="$(git describe --tags)" -t artpd .
 docker run -d --name artpd \
   -v "$PWD/conf.yaml:/config/conf.yaml:ro" \
   -v /var/run/docker.sock:/var/run/docker.sock \

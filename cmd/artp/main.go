@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/r2b1d1/artp/internal/docker"
 	"github.com/r2b1d1/artp/internal/github"
+	"github.com/r2b1d1/artp/internal/version"
 )
 
 var program *tea.Program
@@ -77,6 +79,13 @@ func dockerLoadCmd(data []byte) tea.Cmd {
 }
 
 func main() {
+	showVersion := flag.Bool("version", false, "print the version and quit")
+	flag.Parse()
+	if *showVersion {
+		fmt.Println("artp", version.String())
+		return
+	}
+
 	m := initialModel()
 	program = tea.NewProgram(&m, tea.WithAltScreen())
 	if _, err := program.Run(); err != nil {

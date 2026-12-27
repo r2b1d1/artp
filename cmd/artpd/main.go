@@ -23,6 +23,7 @@ import (
 	"github.com/r2b1d1/artp/internal/config"
 	"github.com/r2b1d1/artp/internal/docker"
 	"github.com/r2b1d1/artp/internal/github"
+	"github.com/r2b1d1/artp/internal/version"
 )
 
 func main() {
@@ -30,7 +31,13 @@ func main() {
 	confPath := flag.String("config", filepath.Join(home, ".artp", "conf.yaml"), "path to the YAML configuration file")
 	healthFile := flag.String("health-file", filepath.Join(os.TempDir(), "artpd.healthy"), "marker file that exists while the daemon is connected and subscribed")
 	healthcheck := flag.Bool("healthcheck", false, "exit 0 if a running daemon is healthy, 1 otherwise, then quit")
+	showVersion := flag.Bool("version", false, "print the version and quit")
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("artpd", version.String())
+		return
+	}
 
 	if *healthcheck {
 		if err := checkHealth(*healthFile); err != nil {
@@ -47,6 +54,7 @@ func main() {
 	}
 
 	log := newLogger(conf.Logging)
+	log.Info("starting", "version", version.String())
 
 	host := docker.Platform{OS: runtime.GOOS, Arch: runtime.GOARCH}
 	allowed := map[string]*policy{}

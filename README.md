@@ -47,6 +47,23 @@ make            # vet, test, and build dist/<app>-linux-{amd64,arm64}
 make install    # install both apps to /usr/local/bin (PREFIX=... to change)
 ```
 
+Or let Go fetch and build them. The programs are under `cmd/`, so the path
+includes it:
+
+```
+go install github.com/r2b1d1/artp/cmd/artp@latest
+go install github.com/r2b1d1/artp/cmd/artpd@latest
+```
+
+They are put in `$(go env GOPATH)/bin`.
+
+To see which version is installed:
+
+```
+artp -version
+artpd -version
+```
+
 ## artp (interactive)
 
 ```
@@ -299,7 +316,7 @@ jobs:
 ### Docker
 
 ```
-docker build -t artpd .
+docker build --build-arg VERSION="$(git describe --tags)" -t artpd .
 docker run -d --name artpd \
   -v "$PWD/conf.yaml:/config/conf.yaml:ro" \
   -v /var/run/docker.sock:/var/run/docker.sock \
