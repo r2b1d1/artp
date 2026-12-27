@@ -1,7 +1,7 @@
-# The site map of the documentation site, built with verso (verso --build).
+# The site map of verso's static site: the pages, in order. See "Hugo" in verso's README.
 title: artp
 out: site/public
-theme: book
+theme: hudocs
 pages:
   - docs/index.md
   - section: Getting started
