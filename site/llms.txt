@@ -1,0 +1,31 @@
+# artp
+
+> artp gets GitHub release assets onto a machine, and into Docker. It is two small Linux programs: artp, an
+> interactive terminal app that saves or "docker load"s the assets you pick, and artpd, a daemon that loads the
+> release images of allowed repositories when an MQTT message arrives. It is open source under the MIT License.
+
+Install with `go install github.com/r2b1d1/artp/cmd/artp@latest` (or `cmd/artpd@latest`), or download a binary
+from the releases page.
+
+## Getting started
+
+- [Overview](https://r2b1d1.github.io/artp/): what the two programs do
+- [Install](https://r2b1d1.github.io/artp/docs/install/): binaries, go install, building from source and versions
+- [Set it up with an AI agent](https://r2b1d1.github.io/artp/docs/agent/): the artp-deploy skill
+- [artp](https://r2b1d1.github.io/artp/docs/artp/): the interactive app
+
+## artpd
+
+- [The daemon](https://r2b1d1.github.io/artp/docs/artpd/): messages, configuration and starting it
+- [Choosing releases, assets and architectures](https://r2b1d1.github.io/artp/docs/filtering/): the repos filters
+- [Securing the broker connection](https://r2b1d1.github.io/artp/docs/mqtt/): TLS, private CA, login and client certificates
+- [GitHub Actions](https://r2b1d1.github.io/artp/docs/github-actions/): notify artpd from a workflow
+- [Docker](https://r2b1d1.github.io/artp/docs/docker/): the image, volumes and healthcheck
+
+## Reference
+
+- [Security and limitations](https://r2b1d1.github.io/artp/docs/security/)
+- [Development](https://r2b1d1.github.io/artp/docs/development/)
+- [Agent skill file](https://raw.githubusercontent.com/r2b1d1/artp/main/skills/artp-deploy/SKILL.md): steps an agent
+  follows to deploy with artpd
+- [Source code](https://github.com/r2b1d1/artp)

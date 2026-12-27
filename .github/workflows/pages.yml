@@ -46,7 +46,7 @@ jobs:
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Install verso
-        run: go install github.com/r2b1d1/verso@v1.5.0
+        run: go install github.com/r2b1d1/verso@v1.5.2
 
       # --strict fails on a broken link or a diagram without a picture.
       # --allow-download agrees to fetch Hugo and the theme, which verso checks
@@ -55,6 +55,10 @@ jobs:
         env:
           BASE_URL: ${{ steps.pages.outputs.base_url }}
         run: verso --build --strict --quiet --allow-download --browser none --base-url "${BASE_URL}/" .
+
+      # For AI tools: a short index of the documentation, see https://llmstxt.org.
+      - name: Add llms.txt
+        run: cp site/llms.txt site/public/llms.txt
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
